@@ -15,8 +15,7 @@
 
 <main class="screen on kh" id="profile">
     <div class="card w">
-        <%-- TODO: send SUPPLIER / ADMIN to their own home once those URLs are final. --%>
-        <p style="margin-bottom:16px"><a class="ln" href="${ctx}/KhachHang/trang_chu.jsp">← Về trang chủ</a></p>
+        <p style="margin-bottom:16px"><a class="ln" href="${ctx}${homeUrl}">← Về trang chủ</a></p>
 
         <div class="who">
             <div class="av"><c:out value="${profile.initials}"/></div>

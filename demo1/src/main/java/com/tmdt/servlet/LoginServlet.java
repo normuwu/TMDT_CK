@@ -73,6 +73,9 @@ public class LoginServlet extends HttpServlet {
                     "Tài khoản của bạn đã bị khóa. Vui lòng liên hệ quản trị viên.", false);
             case NOT_VERIFIED -> renderFailure(request, response, null,
                     "Tài khoản chưa được xác minh email.", true);
+            case UNSUPPORTED_ROLE -> renderFailure(request, response, null,
+                    "Tài khoản dùng vai trò không còn được hỗ trợ. "
+                            + "Vui lòng liên hệ quản trị viên.", false);
             case SUCCESS -> {
                 HttpSession old = request.getSession(false);
                 // Giỏ hàng khách đã chọn trước khi đăng nhập được giữ lại sang session mới;

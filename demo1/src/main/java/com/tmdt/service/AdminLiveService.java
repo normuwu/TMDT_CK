@@ -111,6 +111,23 @@ public class AdminLiveService {
         return dao.categories();
     }
 
+    /** Đổi trạng thái bán của sản phẩm (ACTIVE hoặc HIDDEN). */
+    public void setProductStatus(String productIdRaw, String statusRaw) throws SQLException {
+        int productId;
+        try {
+            productId = Integer.parseInt(productIdRaw == null ? "" : productIdRaw.trim());
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("Mã sản phẩm không hợp lệ.");
+        }
+        String status = statusRaw == null ? "" : statusRaw.trim().toUpperCase();
+        if (productId <= 0 || !PRODUCT_STATUS.contains(status)) {
+            throw new IllegalArgumentException("Trạng thái sản phẩm không hợp lệ.");
+        }
+        if (!dao.updateProductStatus(productId, status)) {
+            throw new IllegalArgumentException("Sản phẩm không tồn tại.");
+        }
+    }
+
     public AdminLiveDAO.ProductCounts productCounts() throws SQLException {
         return dao.productCounts();
     }

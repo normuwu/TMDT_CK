@@ -9,8 +9,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Closes the HikariCP pool and the mail executor when the app stops
- * (Tomcat shutdown / redeploy) so no threads or connections leak.
+ * Khởi động bộ lập lịch thông báo và đóng tài nguyên (HikariCP, mail executor,
+ * scheduler) khi ứng dụng dừng (Tomcat shutdown / redeploy) để không rò rỉ
+ * thread hoặc connection.
  */
 @WebListener
 public class AppContextListener implements ServletContextListener {
@@ -18,9 +19,15 @@ public class AppContextListener implements ServletContextListener {
     private static final Logger LOG = LoggerFactory.getLogger(AppContextListener.class);
 
     @Override
+    public void contextInitialized(ServletContextEvent sce) {
+        NotificationScheduler.start();
+    }
+
+    @Override
     public void contextDestroyed(ServletContextEvent sce) {
+        NotificationScheduler.stop();
         EmailUtil.shutdown();
         DBConnection.close();
-        LOG.info("Application resources closed (mail executor, HikariCP)");
+        LOG.info("Application resources closed (scheduler, mail executor, HikariCP)");
     }
 }

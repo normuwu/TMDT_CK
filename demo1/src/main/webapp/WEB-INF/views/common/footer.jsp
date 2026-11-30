@@ -31,7 +31,7 @@
                 <li><a href="${kh}/lien-he.jsp">Trung tâm trợ giúp</a></li>
                 <li><a href="${ctx}/KhachHang/lich-su-mua-hang">Theo dõi đơn hàng</a></li>
                 <li><a href="${kh}/phan-hoi.jsp">Gửi phản hồi</a></li>
-                <li><a href="${kh}/danh-muc-yeu-thich.jsp">Danh mục yêu thích</a></li>
+                <li><a href="${kh}/nha-cung-cap">Nhà cung cấp</a></li>
                 <li><a href="${kh}/lien-he.jsp">Chính sách đổi trả</a></li>
                 <li><a href="${kh}/lien-he.jsp">Chính sách bảo mật</a></li>
                 <li><a href="${kh}/lien-he.jsp">Điều khoản sử dụng</a></li>

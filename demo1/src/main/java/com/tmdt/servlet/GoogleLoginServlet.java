@@ -75,6 +75,15 @@ public class GoogleLoginServlet extends HttpServlet {
                     user = userOpt.get();
                 }
 
+                // Tài khoản bị khóa / chưa xác minh / vai trò không còn hỗ trợ
+                // (WAREHOUSE cũ) không được đăng nhập qua Google.
+                if (user.getRole() == null || user.getStatus() == UserStatus.LOCKED
+                        || !user.isEmailVerified()) {
+                    response.sendRedirect(request.getContextPath()
+                            + Views.LOGIN_URL + "?error=account_unavailable");
+                    return;
+                }
+
                 // 1. Giữ lại Giỏ hàng khách (Guest Cart) và tái tạo Session (Chống Session Fixation)
                 HttpSession oldSession = request.getSession(false);
                 Cart guestCart = oldSession == null ? null : (Cart) oldSession.getAttribute("cart");

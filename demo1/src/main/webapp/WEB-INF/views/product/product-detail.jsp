@@ -283,7 +283,7 @@
                     </c:choose>
                 </div>
                 <a class="btn-secondary" style="margin-left:auto;padding:10px 18px;font-size:13.5px;"
-                   href="${listUrl}?supplier=${product.supplierId}">Xem sản phẩm của xưởng</a>
+                   href="${ctx}/KhachHang/gian-hang?id=${product.supplierId}">Xem gian hàng</a>
             </div>
 
             <c:choose>

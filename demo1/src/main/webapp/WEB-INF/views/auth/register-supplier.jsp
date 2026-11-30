@@ -43,7 +43,7 @@
             <label class="chk" style="margin-top:16px"><input type="checkbox" required> Tôi đồng ý với <a class="ln">Điều khoản dành cho nhà cung cấp</a></label>
             <button class="btn">Gửi hồ sơ duyệt</button>
         </form>
-        <div class="foot"><p>Đã có tài khoản xưởng? <a class="ln" href="Đăng-nhập.jsp">Đăng nhập</a></p></div>
+        <div class="foot"><p>Đã có tài khoản xưởng? <a class="ln" href="${pageContext.request.contextPath}/login">Đăng nhập</a></p></div>
     </div>
 </main>
 

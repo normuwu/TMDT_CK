@@ -74,6 +74,19 @@ public class CheckoutServlet extends HttpServlet {
             return;
         }
 
+        // Chống gửi trùng: một session chỉ xử lý một lần đặt hàng tại một thời điểm.
+        // Nếu người dùng bấm "Đặt hàng" hai lần, request thứ hai bị chặn trước khi
+        // tạo thêm đơn / trừ thêm tồn kho.
+        synchronized (session) {
+            if (Boolean.TRUE.equals(session.getAttribute("checkoutInProgress"))) {
+                FlashUtil.flashError(session, "Đơn hàng đang được xử lý, vui lòng không gửi lại.");
+                response.sendRedirect(request.getContextPath() + Views.CHECKOUT_URL);
+                return;
+            }
+            session.setAttribute("checkoutInProgress", Boolean.TRUE);
+        }
+
+        try {
         PaymentMethod method = PaymentMethod.fromForm(request.getParameter("paymentMethod"));
         if (method == null) {
             FlashUtil.flashError(session, "Vui lòng chọn phương thức thanh toán.");
@@ -141,6 +154,11 @@ public class CheckoutServlet extends HttpServlet {
         }
         prepareForm(request, session, cart);
         request.getRequestDispatcher(Views.CHECKOUT).forward(request, response);
+        } finally {
+            synchronized (session) {
+                session.removeAttribute("checkoutInProgress");
+            }
+        }
     }
 
     // ---------------------------------------------------------------------

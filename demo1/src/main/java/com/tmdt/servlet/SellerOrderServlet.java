@@ -1,9 +1,12 @@
 package com.tmdt.servlet;
 
+import com.tmdt.dao.SellerDashboardDAO;
+import com.tmdt.model.CustomOrder;
 import com.tmdt.model.Order;
 import com.tmdt.model.OrderStatus;
 import com.tmdt.model.Role;
 import com.tmdt.model.SessionUser;
+import com.tmdt.service.CustomOrderService;
 import com.tmdt.service.OrderStatusService;
 import com.tmdt.util.AuthUtil;
 import com.tmdt.util.FlashUtil;
@@ -22,12 +25,15 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Quản lý đơn hàng dành riêng cho Người bán (xưởng in):
  *   GET  /NhaCungCap/don-hang?status=&from=&to=&page=
  *        : danh sách đơn của xưởng, lọc trạng thái + khoảng ngày tạo, phân trang
- *   POST /NhaCungCap/don-hang  action=update, orderId, status, note
+ *   GET  /NhaCungCap/don-hang?type=3d
+ *        : danh sách đơn đặt in 3D theo yêu cầu, xem file 3D, nhập báo giá
+ *   POST /NhaCungCap/don-hang  action=update|quote_3d|update_status_3d
  *
  * Dữ liệu đọc/ghi trực tiếp từ bảng orders (OrderStatusService), KHÔNG dùng
  * localStorage. Phạm vi xưởng được kiểm tra ở server: SELLER chỉ thấy và chỉ
@@ -44,6 +50,8 @@ public class SellerOrderServlet extends HttpServlet {
     private static final int PAGE_SIZE = 10;
 
     private final OrderStatusService statusService = new OrderStatusService();
+    private final CustomOrderService customOrderService = new CustomOrderService();
+    private final SellerDashboardDAO sellerDAO = new SellerDashboardDAO();
 
     @Override
     protected void doGet(HttpServletRequest request, HttpServletResponse response)
@@ -57,6 +65,12 @@ public class SellerOrderServlet extends HttpServlet {
         response.setHeader("Pragma", "no-cache");
 
         SessionUser user = AuthUtil.currentUser(request);
+        String type = request.getParameter("type");
+        if ("3d".equalsIgnoreCase(type)) {
+            handle3DOrders(request, response, user);
+            return;
+        }
+
         OrderStatus filter = parseStatus(request.getParameter("status"));
 
         String fromRaw = trim(request.getParameter("from"));
@@ -128,6 +142,17 @@ public class SellerOrderServlet extends HttpServlet {
         }
 
         SessionUser user = AuthUtil.currentUser(request);
+        String action = request.getParameter("action");
+
+        if ("quote_3d".equals(action)) {
+            handleQuote3D(request, response, user);
+            return;
+        }
+        if ("update_status_3d".equals(action)) {
+            handleUpdateStatus3D(request, response, user);
+            return;
+        }
+
         Integer orderId = positiveInt(request.getParameter("orderId"));
         OrderStatus target = parseStatus(request.getParameter("status"));
         String note = request.getParameter("note");
@@ -136,7 +161,7 @@ public class SellerOrderServlet extends HttpServlet {
         String backTo = request.getParameter("to");
         String backPage = request.getParameter("page");
 
-        if (!"update".equals(request.getParameter("action")) || orderId == null || target == null) {
+        if (!"update".equals(action) || orderId == null || target == null) {
             FlashUtil.flashError(request.getSession(true), "Yêu cầu cập nhật không hợp lệ.");
             response.sendRedirect(request.getContextPath()
                     + listUrl(backFilter, backFrom, backTo, backPage));
@@ -152,6 +177,111 @@ public class SellerOrderServlet extends HttpServlet {
         }
         response.sendRedirect(request.getContextPath()
                 + listUrl(backFilter, backFrom, backTo, backPage));
+    }
+
+    private void handle3DOrders(HttpServletRequest request, HttpServletResponse response, SessionUser user)
+            throws ServletException, IOException {
+        Optional<SellerDashboardDAO.Shop> shopOpt = Optional.empty();
+        try {
+            shopOpt = sellerDAO.findShop(user.getUserId());
+        } catch (Exception e) {
+            getServletContext().log("Lỗi tìm shop của seller " + user.getUserId(), e);
+        }
+
+        if (shopOpt.isEmpty()) {
+            request.setAttribute("error", "Tài khoản của bạn chưa có hồ sơ xưởng in đang hoạt động.");
+            request.setAttribute("is3D", true);
+            request.setAttribute("customOrders", List.of());
+            request.getRequestDispatcher(VIEW).forward(request, response);
+            return;
+        }
+
+        SellerDashboardDAO.Shop shop = shopOpt.get();
+        String statusFilter = request.getParameter("status");
+        List<CustomOrder> customOrders = customOrderService.getShopOrders(shop.shopId(), statusFilter);
+        int pendingQuotes = customOrderService.countPendingQuoteForShop(shop.shopId());
+
+        request.setAttribute("is3D", true);
+        request.setAttribute("shopName", shop.shopName());
+        request.setAttribute("shopId", shop.shopId());
+        request.setAttribute("customOrders", customOrders);
+        request.setAttribute("pendingQuotes", pendingQuotes);
+        request.setAttribute("selected3DStatus", statusFilter == null ? "" : statusFilter);
+        request.setAttribute("baseUrl", BASE_URL);
+
+        request.getRequestDispatcher(VIEW).forward(request, response);
+    }
+
+    private void handleQuote3D(HttpServletRequest request, HttpServletResponse response, SessionUser user)
+            throws IOException {
+        Integer orderId = positiveInt(request.getParameter("orderId"));
+        String quotePriceRaw = request.getParameter("quotePrice");
+        String quoteNote = request.getParameter("quoteNote");
+
+        long quotePrice = 0;
+        try {
+            quotePrice = Long.parseLong(quotePriceRaw != null ? quotePriceRaw.replaceAll("[^0-9]", "") : "0");
+        } catch (Exception ignored) {
+        }
+
+        if (orderId == null || quotePrice <= 0) {
+            FlashUtil.flashError(request.getSession(true), "Vui lòng nhập giá báo hợp lệ lớn hơn 0đ.");
+            response.sendRedirect(request.getContextPath() + BASE_URL + "?type=3d");
+            return;
+        }
+
+        Optional<SellerDashboardDAO.Shop> shopOpt = Optional.empty();
+        try {
+            shopOpt = sellerDAO.findShop(user.getUserId());
+        } catch (Exception ignored) {
+        }
+
+        if (shopOpt.isEmpty()) {
+            FlashUtil.flashError(request.getSession(true), "Không tìm thấy xưởng của tài khoản.");
+            response.sendRedirect(request.getContextPath() + BASE_URL + "?type=3d");
+            return;
+        }
+
+        SellerDashboardDAO.Shop shop = shopOpt.get();
+        boolean ok = customOrderService.submitQuote(user, shop.shopId(), shop.shopName(), orderId, quotePrice, quoteNote);
+        if (ok) {
+            FlashUtil.flashSuccess(request.getSession(true), "Đã gửi báo giá " + String.format("%,d", quotePrice).replace(',', '.') + "đ thành công cho khách hàng!");
+        } else {
+            FlashUtil.flashError(request.getSession(true), "Không thể cập nhật báo giá cho đơn hàng này.");
+        }
+        response.sendRedirect(request.getContextPath() + BASE_URL + "?type=3d");
+    }
+
+    private void handleUpdateStatus3D(HttpServletRequest request, HttpServletResponse response, SessionUser user)
+            throws IOException {
+        Integer orderId = positiveInt(request.getParameter("orderId"));
+        String targetStatus = request.getParameter("status");
+
+        if (orderId == null || targetStatus == null || targetStatus.isBlank()) {
+            FlashUtil.flashError(request.getSession(true), "Trạng thái cập nhật không hợp lệ.");
+            response.sendRedirect(request.getContextPath() + BASE_URL + "?type=3d");
+            return;
+        }
+
+        Optional<SellerDashboardDAO.Shop> shopOpt = Optional.empty();
+        try {
+            shopOpt = sellerDAO.findShop(user.getUserId());
+        } catch (Exception ignored) {
+        }
+
+        if (shopOpt.isEmpty()) {
+            FlashUtil.flashError(request.getSession(true), "Không tìm thấy xưởng của tài khoản.");
+            response.sendRedirect(request.getContextPath() + BASE_URL + "?type=3d");
+            return;
+        }
+
+        boolean ok = customOrderService.updateStatus(orderId, shopOpt.get().shopId(), targetStatus);
+        if (ok) {
+            FlashUtil.flashSuccess(request.getSession(true), "Đã cập nhật trạng thái đơn in 3D thành công!");
+        } else {
+            FlashUtil.flashError(request.getSession(true), "Không thể cập nhật trạng thái đơn hàng này.");
+        }
+        response.sendRedirect(request.getContextPath() + BASE_URL + "?type=3d");
     }
 
     /** Giữ nguyên bộ lọc + trang hiện tại sau khi cập nhật trạng thái (PRG). */

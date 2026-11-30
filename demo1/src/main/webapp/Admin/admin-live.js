@@ -8,6 +8,7 @@
   'use strict';
 
   var APP_CTX = (document.querySelector('meta[name="app-ctx"]') || {}).content || '';
+  var CSRF_TOKEN = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
   var PAGE_SIZE = 20;
   var ORDER_LABEL = {
     PENDING: 'Chờ xác nhận',
@@ -51,6 +52,30 @@
           throw new Error((payload && payload.error) || ('Máy chủ trả lời ' + response.status + '.'));
         }
         if (!payload) throw new Error('Máy chủ trả về dữ liệu không hợp lệ.');
+        return payload;
+      });
+    });
+  }
+
+  function apiPost(path, data) {
+    if (!CSRF_TOKEN) return Promise.reject(new Error('Thiếu mã CSRF, vui lòng tải lại trang.'));
+    var body = new URLSearchParams(data);
+    body.append('csrfToken', CSRF_TOKEN);
+    return fetch(APP_CTX + path, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8'
+      },
+      body: body
+    }).then(function (response) {
+      return response.json().catch(function () { return null; }).then(function (payload) {
+        if (response.status === 401 || response.status === 403) {
+          window.location.assign(APP_CTX + '/login?redirect=' + encodeURIComponent('/Admin/admin.jsp'));
+          throw new Error('Phiên đăng nhập đã hết hạn.');
+        }
+        if (!response.ok) throw new Error((payload && payload.error) || 'Thao tác không thành công.');
         return payload;
       });
     });
@@ -312,7 +337,10 @@
             '<td class="num">' + number(product.stock) + '</td>' +
             '<td class="num">' + number(product.sold) + '</td>' +
             '<td>' + pill(productLabel(product)) + '</td>' +
-            '<td><button class="mini-btn" type="button" onclick="liveProductDetail(' + Number(product.id) + ')">Chi tiết</button></td></tr>';
+            '<td><div class="action-menu"><button class="mini-btn" type="button" onclick="liveProductDetail(' + Number(product.id) + ')">Chi tiết</button>' +
+            '<button class="mini-btn ' + (product.status === 'ACTIVE' ? 'warning' : '') + '" type="button" onclick="liveToggleProductStatus(' +
+            Number(product.id) + ',\'' + escapeHtml(product.status) + '\')">' +
+            (product.status === 'ACTIVE' ? 'Ngừng bán' : 'Mở bán') + '</button></div></td></tr>';
         }).join('');
       }
 
@@ -381,6 +409,24 @@
           escapeHtml(name) + '</strong><span>' + number(byCategory[name]) + ' lượt bán · ' +
           percent(share) + ' tổng bán</span></div></div>';
       }).join(''));
+  };
+
+  window.liveToggleProductStatus = function (id, currentStatus) {
+    var next = currentStatus === 'ACTIVE' ? 'HIDDEN' : 'ACTIVE';
+    var question = next === 'HIDDEN'
+      ? 'Ngừng bán sản phẩm này? Sản phẩm sẽ không còn hiển thị với khách hàng.'
+      : 'Mở bán lại sản phẩm này?';
+    if (!window.confirm(question)) return;
+    apiPost('/admin/api/products/status', { productId: id, status: next })
+      .then(function () {
+        if (typeof toast === 'function') {
+          toast(next === 'HIDDEN' ? 'Đã ngừng bán sản phẩm' : 'Đã mở bán sản phẩm');
+        }
+        renderProducts();
+      })
+      .catch(function (error) {
+        if (typeof toast === 'function') toast(error.message);
+      });
   };
 
   window.liveProductPage = function (delta) {

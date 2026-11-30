@@ -3,11 +3,14 @@
    Nạp SAU site.js (hoặc printkraft.js) ở các trang có form thêm vào giỏ.
 
    Nguyên tắc: form vẫn là form POST thật (có csrfToken). Script chỉ chặn
-   submit, gửi FormData bằng fetch và nhận JSON. JS lỗi/tắt -> form submit
-   bình thường theo luồng PRG cũ.
+   submit, gửi body dạng urlencoded bằng fetch và nhận JSON. JS lỗi/tắt ->
+   form submit bình thường theo luồng PRG cũ.
 
    Lưu ý CSRF: CsrfFilter đọc token từ param csrfToken hoặc header
    X-Requested-With, nên KHÔNG gửi header X-Requested-With: XMLHttpRequest.
+   Body PHẢI là application/x-www-form-urlencoded: Tomcat chỉ parse param
+   body cho form-urlencoded (servlet không có @MultipartConfig), nên gửi
+   multipart/form-data (FormData trần) sẽ làm csrfToken = null -> 403.
    ============================================================ */
 (function () {
   var sessionEl = document.getElementById('pk-session');
@@ -56,9 +59,13 @@
 
     if (btn) { btn.disabled = true; btn.textContent = 'Đang thêm...'; }
 
+    /* Chuyển từng field của form sang chuỗi urlencoded, giữ nguyên csrfToken */
+    var body = new URLSearchParams();
+    new FormData(form).forEach(function (value, key) { body.append(key, value); });
+
     fetch(form.action, {
       method: 'POST',
-      body: new FormData(form),          /* đã chứa csrfToken -> CsrfFilter cho qua */
+      body: body,
       headers: { 'Accept': 'application/json' },
       credentials: 'same-origin'
     })

@@ -24,6 +24,7 @@ public final class Views {
     public static final String PRODUCT_LIST = "/WEB-INF/views/product/san_pham.jsp";
     public static final String PRODUCT_LIST_URL = "/KhachHang/san_pham.jsp";
     public static final String PRODUCT_DETAIL = "/WEB-INF/views/product/product-detail.jsp";
+    public static final String REVIEW_LIST = "/WEB-INF/views/review/reviews.jsp";
     public static final String PRODUCT_DETAIL_URL = "/KhachHang/chi-tiet-san-pham";
 
     // --- Giỏ hàng / đơn hàng ---

@@ -50,7 +50,15 @@ public class VnpayReturnServlet extends HttpServlet {
         boolean isSuccess = "00".equals(responseCode)
                 && (transactionStatus == null || "00".equals(transactionStatus));
 
-        orderService.processVnpayReturn(orderIds, isSuccess, transactionNo, responseCode);
+        long amountVnd = parseAmount(request.getParameter("vnp_Amount"));
+        boolean processed = orderService.processVnpayReturn(
+                orderIds, isSuccess, transactionNo, responseCode, amountVnd);
+        if (!processed) {
+            FlashUtil.flashError(session,
+                    "Không đối chiếu được giao dịch VNPay với đơn hàng. Vui lòng liên hệ hỗ trợ.");
+            response.sendRedirect(request.getContextPath() + Views.ORDER_HISTORY_URL);
+            return;
+        }
 
         if (isSuccess) {
             String idsParam = orderIds.stream()
@@ -63,6 +71,16 @@ public class VnpayReturnServlet extends HttpServlet {
             FlashUtil.flashError(session, "Giao dịch VNPay không thành công hoặc đã bị hủy (Mã: "
                     + responseCode + "). Đơn hàng đã được hủy và hoàn lại tồn kho.");
             response.sendRedirect(request.getContextPath() + Views.ORDER_HISTORY_URL);
+        }
+    }
+
+    /** vnp_Amount là số tiền nhân 100 (VNPay quy định). */
+    private static long parseAmount(String raw) {
+        if (raw == null || raw.isBlank()) return 0L;
+        try {
+            return Long.parseLong(raw.trim()) / 100L;
+        } catch (NumberFormatException e) {
+            return 0L;
         }
     }
 

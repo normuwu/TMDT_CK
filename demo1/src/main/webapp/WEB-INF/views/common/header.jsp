@@ -21,6 +21,19 @@
 <c:set var="active" value="${param.active}"/>
 <c:set var="cartCount" value="${empty sessionScope.cart ? 0 : sessionScope.cart.itemCount}"/>
 
+<%-- Số thông báo chưa đọc (admin + đơn in 3D). Chỉ đọc, không ghi dữ liệu. --%>
+<%
+    Integer pkUnread = null;
+    com.tmdt.model.SessionUser pkUser = com.tmdt.util.AuthUtil.currentUser(request);
+    if (pkUser != null) {
+        try {
+            pkUnread = new com.tmdt.service.NotificationService().unreadCount(pkUser.getUserId());
+        } catch (Exception ignored) {
+            pkUnread = 0;
+        }
+    }
+%>
+
 <jsp:include page="/WEB-INF/views/common/session-info.jsp"/>
 
 <div class="utility">
@@ -36,7 +49,7 @@
         <a href="${kh}/dat_in_3d.jsp" class="${active == 'studio' ? 'active' : ''}">Tự thiết kế</a>
         <%-- TODO: khi có trang doanh nghiệp thì đổi href sang ${kh}/doanhnghiep.jsp (hiện giữ về trang chủ) --%>
         <a href="${kh}/trang_chu.jsp" class="${active == 'doanh-nghiep' ? 'active' : ''}">Doanh nghiệp</a>
-        <a href="${kh}/tim-kiem-nha-cung-cap.jsp" class="${active == 'nhacungcap' ? 'active' : ''}">Nhà cung cấp</a>
+        <a href="${kh}/nha-cung-cap" class="${active == 'nhacungcap' ? 'active' : ''}">Nhà cung cấp</a>
         <a href="${ctx}/KhachHang/lich-su-mua-hang" class="${active == 'donhang' ? 'active' : ''}">Đơn hàng</a>
         <a href="${kh}/tra_hang_hoan_tien_custom.jsp" class="${active == 'trahang' ? 'active' : ''}">Trả hàng &amp; Hoàn tiền</a>
         <a href="${kh}/danh-gia.jsp" class="${active == 'danhgia' ? 'active' : ''}">Đánh giá</a>
@@ -48,6 +61,11 @@
     </div>
     <div class="head-actions">
         <div id="authArea"></div>
+        <% if (pkUnread != null) { %>
+        <a class="cart-btn" href="${ctx}/KhachHang/thong-bao" title="Thông báo của bạn" style="text-decoration:none;">
+            🔔 Thông báo <span class="badge" id="notifBadge"><%= pkUnread %></span>
+        </a>
+        <% } %>
         <button type="button" class="cart-btn" onclick="openCart()">🛒 Giỏ hàng <span class="badge" id="cartBadge"><c:out value="${cartCount}"/></span></button>
     </div>
 </header>

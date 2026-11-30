@@ -1,6 +1,7 @@
 package com.tmdt.dao;
 
 import com.tmdt.model.Review;
+import com.tmdt.model.ReviewFeedItem;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -34,6 +35,50 @@ public class ReviewDAO {
                 + "FROM supplier_reviews r JOIN users u ON u.user_id = r.user_id "
                 + "WHERE r.supplier_id = ? AND r.status = 'VISIBLE' "
                 + "ORDER BY r.created_at DESC, r.review_id DESC LIMIT ?", supplierId, limit);
+    }
+
+    /**
+     * Dòng đánh giá công khai gần nhất của cả sản phẩm và nhà cung cấp,
+     * chỉ lấy bản ghi VISIBLE và đối tượng còn đang hoạt động.
+     */
+    public List<ReviewFeedItem> findRecentVisible(int limit) throws SQLException {
+        final String sql = "SELECT * FROM ("
+                + "SELECT r.review_id, 'product' AS type, p.product_id AS target_id, "
+                + "p.name AS target_name, u.full_name AS reviewer_name, r.rating, r.comment, "
+                + "r.created_at "
+                + "FROM product_reviews r "
+                + "JOIN users u ON u.user_id = r.user_id "
+                + "JOIN products p ON p.product_id = r.product_id "
+                + "WHERE r.status = 'VISIBLE' AND p.status = 'ACTIVE' "
+                + "UNION ALL "
+                + "SELECT r.review_id, 'supplier' AS type, s.supplier_id AS target_id, "
+                + "s.shop_name AS target_name, u.full_name AS reviewer_name, r.rating, r.comment, "
+                + "r.created_at "
+                + "FROM supplier_reviews r "
+                + "JOIN users u ON u.user_id = r.user_id "
+                + "JOIN supplier_profiles s ON s.supplier_id = r.supplier_id "
+                + "WHERE r.status = 'VISIBLE' AND s.status = 'ACTIVE'"
+                + ") feed ORDER BY created_at DESC, review_id DESC LIMIT ?";
+        List<ReviewFeedItem> list = new ArrayList<>();
+        try (Connection conn = getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, Math.min(Math.max(limit, 1), 200));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    ReviewFeedItem item = new ReviewFeedItem();
+                    item.setReviewId(rs.getInt("review_id"));
+                    item.setType(rs.getString("type"));
+                    item.setTargetId(rs.getInt("target_id"));
+                    item.setTargetName(rs.getString("target_name"));
+                    item.setReviewerName(rs.getString("reviewer_name"));
+                    item.setRating(rs.getInt("rating"));
+                    item.setComment(rs.getString("comment"));
+                    item.setCreatedAt(rs.getTimestamp("created_at").toLocalDateTime());
+                    list.add(item);
+                }
+            }
+        }
+        return list;
     }
 
     private List<Review> findReviews(String sql, int id, int limit) throws SQLException {

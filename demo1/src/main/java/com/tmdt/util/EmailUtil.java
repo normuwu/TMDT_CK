@@ -18,6 +18,7 @@ import org.slf4j.LoggerFactory;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Properties;
+import java.util.function.Consumer;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -43,13 +44,42 @@ public final class EmailUtil {
 
     /** EMAIL_VERIFICATION: link valid 24h. */
     public static void sendVerificationEmail(String toEmail, String fullName, String verifyLink) {
+        sendAsync("Xác minh email PrintKraft", toEmail, verifyLink, verificationModel(fullName));
+    }
+
+    /**
+     * Gửi email xác minh ĐỒNG BỘ và trả về kết quả thật, để trang đăng ký
+     * không báo "đã gửi email" khi SMTP thất bại.
+     *
+     * @return true nếu SMTP đã nhận gửi thành công, false nếu mail bị tắt
+     *         hoặc gửi lỗi (người dùng có thể dùng chức năng gửi lại).
+     */
+    public static boolean sendVerificationEmailNow(String toEmail, String fullName,
+                                                   String verifyLink) {
+        try {
+            MailConfig cfg = MailConfig.get();
+            if (!cfg.mailEnabled) {
+                LOG.warn("DEV ONLY - Mail disabled. Email verification NOT sent to {}", toEmail);
+                return false;
+            }
+            send("Xác minh email PrintKraft", toEmail, verifyLink,
+                    verificationModel(fullName), cfg);
+            LOG.info("Verification mail sent to {}", toEmail);
+            return true;
+        } catch (Exception e) {
+            LOG.error("Failed to send verification mail to {}", toEmail, e);
+            return false;
+        }
+    }
+
+    private static Map<String, String> verificationModel(String fullName) {
         Map<String, String> model = new LinkedHashMap<>();
         model.put("title", "Xác minh email PrintKraft");
         model.put("heading", "Xác minh email của bạn");
         model.put("intro", "Chào " + escape(fullName) + ", hãy xác minh email để kích hoạt tài khoản PrintKraft.");
         model.put("ctaText", "Xác minh ngay");
         model.put("expiry", "Liên kết có hiệu lực trong <b>24 giờ</b>. Nếu hết hạn, hãy đăng nhập và yêu cầu gửi lại email xác minh.");
-        sendAsync("Xác minh email PrintKraft", toEmail, verifyLink, model);
+        return model;
     }
 
     /** PASSWORD_RESET: link valid 30 minutes (matches the UI copy). */
@@ -61,6 +91,80 @@ public final class EmailUtil {
         model.put("ctaText", "Đặt lại mật khẩu");
         model.put("expiry", "Liên kết có hiệu lực trong <b>30 phút</b>. Nếu bạn không yêu cầu, hãy bỏ qua email này.");
         sendAsync("Đặt lại mật khẩu PrintKraft", toEmail, resetLink, model);
+    }
+
+    /**
+     * Gửi email thông báo (do ADMIN soạn) bất đồng bộ và báo lại kết quả THẬT
+     * qua callback: SENT (SMTP thành công), FAILED, hoặc SKIPPED (SMTP chưa bật).
+     * Nhờ vậy giao diện không bao giờ hiển thị "đã gửi email" khi email chưa đi.
+     */
+    public static void sendNotificationEmail(String toEmail, String fullName, String subject,
+                                             String message, Consumer<String> onResult) {
+        EXECUTOR.execute(() -> {
+            String result;
+            try {
+                MailConfig cfg = MailConfig.get();
+                if (!cfg.mailEnabled) {
+                    LOG.warn("DEV ONLY - Mail disabled. Notification '{}' NOT emailed to {}", subject, toEmail);
+                    result = "SKIPPED";
+                } else {
+                    String html = "<div style=\"font-family:Arial,sans-serif;max-width:560px;margin:0 auto\">"
+                            + "<h2 style=\"color:#1E2430\">" + escape(subject) + "</h2>"
+                            + "<p style=\"color:#333\">Chào " + escape(fullName) + ",</p>"
+                            + "<p style=\"color:#333;line-height:1.6\">"
+                            + escape(message).replace("\n", "<br>") + "</p>"
+                            + "<p style=\"color:#666;font-size:13px\">"
+                            + "<a href=\"" + escape(cfg.baseUrl) + "\">Mở PrintKraft</a></p>"
+                            + "<p style=\"color:#999;font-size:12px\">PrintKraft — " + escape(cfg.fromName) + "</p>"
+                            + "</div>";
+                    sendHtml(cfg, toEmail, subject, message, html);
+                    LOG.info("Notification mail sent: '{}' to {}", subject, toEmail);
+                    result = "SENT";
+                }
+            } catch (Exception e) {
+                LOG.error("Failed to send notification mail '{}' to {}", subject, toEmail, e);
+                result = "FAILED";
+            }
+            if (onResult != null) {
+                try {
+                    onResult.accept(result);
+                } catch (Exception ignored) {
+                    // Callback chỉ cập nhật DB; lỗi ở đây không được làm hỏng luồng gửi.
+                }
+            }
+        });
+    }
+
+    private static void sendHtml(MailConfig cfg, String toEmail, String subject,
+                                 String text, String html) throws MessagingException {
+        Properties props = new Properties();
+        props.put("mail.smtp.host", cfg.smtpHost);
+        props.put("mail.smtp.port", cfg.smtpPort);
+        props.put("mail.smtp.auth", "true");
+        props.put("mail.smtp.starttls.enable", "true");
+
+        Session session = Session.getInstance(props, new Authenticator() {
+            @Override
+            protected PasswordAuthentication getPasswordAuthentication() {
+                return new PasswordAuthentication(cfg.smtpUsername, cfg.smtpPassword);
+            }
+        });
+
+        MimeMessage message = new MimeMessage(session);
+        message.setFrom(new InternetAddress(cfg.fromAddress, false));
+        message.setRecipient(Message.RecipientType.TO, new InternetAddress(toEmail, false));
+        message.setSubject(subject, "UTF-8");
+
+        MimeBodyPart textPart = new MimeBodyPart();
+        textPart.setText(text, "UTF-8");
+        MimeBodyPart htmlPart = new MimeBodyPart();
+        htmlPart.setContent(html, "text/html; charset=UTF-8");
+
+        Multipart multipart = new MimeMultipart("alternative");
+        multipart.addBodyPart(textPart);
+        multipart.addBodyPart(htmlPart);
+        message.setContent(multipart);
+        Transport.send(message);
     }
 
     private static void sendAsync(String subject, String toEmail, String link, Map<String, String> model) {

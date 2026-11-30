@@ -7,6 +7,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <!-- Trang Admin là HTML+JS thuần (el-ignored=true): contextPath truyền bằng scriptlet -->
 <meta name="app-ctx" content="<%= request.getContextPath() %>">
+<meta name="csrf-token" content="<%= session.getAttribute("csrfToken") %>">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="admin.css">
 </head>

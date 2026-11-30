@@ -80,6 +80,9 @@ public final class AuthService {
     // Messages used by several flows keep a single source of truth.
     public static final String MSG_REGISTER_SUCCESS =
             "Đã tạo tài khoản. Kiểm tra email để xác minh.";
+    public static final String MSG_REGISTER_EMAIL_FAILED =
+            "Đã tạo tài khoản nhưng chưa gửi được email xác minh. "
+                    + "Vui lòng đăng nhập và yêu cầu gửi lại email xác minh.";
     public static final String MSG_RESEND_GENERIC =
             "Nếu tài khoản tồn tại và chưa xác minh, chúng tôi vừa gửi lại email xác minh.";
     public static final String MSG_RESET_SUCCESS =
@@ -95,7 +98,8 @@ public final class AuthService {
     // Registration
     // ------------------------------------------------------------------
 
-    public record RegisterOutcome(boolean success, Map<String, String> fieldErrors) {
+    public record RegisterOutcome(boolean success, Map<String, String> fieldErrors,
+                                  boolean emailSent) {
     }
 
     public RegisterOutcome register(String fullName, String email, String phone,
@@ -124,7 +128,7 @@ public final class AuthService {
             errors.put("agreeTerms", "Bạn cần đồng ý với Điều khoản sử dụng để tiếp tục.");
         }
         if (!errors.isEmpty()) {
-            return new RegisterOutcome(false, errors);
+            return new RegisterOutcome(false, errors, false);
         }
 
         // Duplicate pre-checks inside the same transaction as the insert.
@@ -139,7 +143,7 @@ public final class AuthService {
                 }
                 if (!errors.isEmpty()) {
                     conn.rollback();
-                    return new RegisterOutcome(false, errors);
+                    return new RegisterOutcome(false, errors, false);
                 }
 
                 User user = new User();
@@ -165,10 +169,14 @@ public final class AuthService {
 
                 String link = MailConfig.get().baseUrl
                         + Views.VERIFY_EMAIL_URL + "?token=" + rawToken;
-                EmailUtil.sendVerificationEmail(normEmail, user.getFullName(), link);
+                // Gửi đồng bộ để biết kết quả thật; lỗi SMTP không làm mất tài khoản
+                // đã tạo, chỉ đổi thông báo cho người dùng.
+                boolean emailSent = EmailUtil.sendVerificationEmailNow(
+                        normEmail, user.getFullName(), link);
 
-                LOG.info("User registered and verification email queued (not sending failure breaks the registration) userId={}", user.getUserId());
-                return new RegisterOutcome(true, Map.of());
+                LOG.info("User registered userId={} verificationEmailSent={}",
+                        user.getUserId(), emailSent);
+                return new RegisterOutcome(true, Map.of(), emailSent);
             } catch (SQLException e) {
                 conn.rollback();
                 throw e;
@@ -178,13 +186,13 @@ public final class AuthService {
             // the same duplicate message as the pre-check (anti-enumeration).
             LOG.debug("Duplicate key while registering: {}", e.getMessage());
             errors.put("email", MSG_EMAIL_TAKEN);
-            return new RegisterOutcome(false, errors);
+            return new RegisterOutcome(false, errors, false);
         } catch (SQLException e) {
             LOG.error("Registration DB failure", e);
             // "system" is not a real field: RegisterServlet shows it as the
             // general banner (request attribute "error"), not next to a field.
             errors.put("system", "Hệ thống bận, vui lòng thử lại sau.");
-            return new RegisterOutcome(false, errors);
+            return new RegisterOutcome(false, errors, false);
         }
     }
 
@@ -193,7 +201,9 @@ public final class AuthService {
     // (phone login was dropped by user decision; may be added later)
     // ------------------------------------------------------------------
 
-    public enum LoginStatus { THROTTLED, WRONG_CREDENTIALS, LOCKED, NOT_VERIFIED, SUCCESS }
+    public enum LoginStatus {
+        THROTTLED, WRONG_CREDENTIALS, LOCKED, NOT_VERIFIED, UNSUPPORTED_ROLE, SUCCESS
+    }
 
     public record LoginOutcome(LoginStatus status, SessionUser user) {
     }
@@ -238,6 +248,12 @@ public final class AuthService {
             }
             if (!user.isEmailVerified()) {
                 return new LoginOutcome(LoginStatus.NOT_VERIFIED, null);
+            }
+            // Vai trò không còn được hỗ trợ (WAREHOUSE cũ) -> từ chối, không
+            // âm thầm hạ xuống CUSTOMER.
+            if (user.getRole() == null) {
+                LOG.warn("Login refused: unsupported role for userId={}", user.getUserId());
+                return new LoginOutcome(LoginStatus.UNSUPPORTED_ROLE, null);
             }
 
             LoginRateLimiter.reset(throttleKey);
@@ -398,7 +414,8 @@ public final class AuthService {
             Optional<User> userOpt = USER_DAO.findById(old.getUserId());
             if (userOpt.isEmpty()
                     || userOpt.get().getStatus() != UserStatus.ACTIVE
-                    || !userOpt.get().isEmailVerified()) {
+                    || !userOpt.get().isEmailVerified()
+                    || userOpt.get().getRole() == null) {
                 return Optional.empty();
             }
 

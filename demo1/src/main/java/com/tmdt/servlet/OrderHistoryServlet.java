@@ -1,7 +1,9 @@
 package com.tmdt.servlet;
 
+import com.tmdt.model.CustomOrder;
 import com.tmdt.model.Order;
 import com.tmdt.model.SessionUser;
+import com.tmdt.service.CustomOrderService;
 import com.tmdt.service.OrderService;
 import com.tmdt.util.AuthUtil;
 import com.tmdt.util.FlashUtil;
@@ -23,6 +25,7 @@ import java.util.List;
 public class OrderHistoryServlet extends HttpServlet {
 
     private final OrderService orderService = new OrderService();
+    private final CustomOrderService customOrderService = new CustomOrderService();
 
     @Override
     protected void doGet(HttpServletRequest request, HttpServletResponse response)
@@ -42,6 +45,12 @@ public class OrderHistoryServlet extends HttpServlet {
             orders = List.of();
         }
         request.setAttribute("orders", orders);
+
+        // Đơn in 3D nằm ở bảng custom_orders (không phải orders) nên phải nạp riêng;
+        // thiếu bước này thì đơn in 3D không bao giờ xuất hiện trong "Đơn hàng của tôi".
+        List<CustomOrder> customOrders = customOrderService.getCustomerOrders(user.getUserId());
+        request.setAttribute("customOrders", customOrders);
+
         request.getRequestDispatcher(Views.ORDER_HISTORY).forward(request, response);
     }
 }

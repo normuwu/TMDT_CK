@@ -185,7 +185,9 @@ public class UserDAO {
         u.setStatus(UserStatus.fromString(rs.getString("status")));
         u.setCreatedAt(rs.getTimestamp("created_at").toLocalDateTime());
         u.setUpdatedAt(rs.getTimestamp("updated_at").toLocalDateTime());
-        if (u.getRole() == null) u.setRole(Role.CUSTOMER);
+        // Vai trò lạ (ví dụ WAREHOUSE còn sót trong DB) KHÔNG bị tự động đổi
+        // thành CUSTOMER: AuthService từ chối đăng nhập cho tới khi chạy
+        // database/migration_remove_warehouse_role.sql.
         if (u.getStatus() == null) u.setStatus(UserStatus.ACTIVE);
         return u;
     }
