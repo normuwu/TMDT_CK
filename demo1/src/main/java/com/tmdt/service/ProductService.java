@@ -65,7 +65,15 @@ public class ProductService {
         }
     }
 
-    public Object recommendationsFor(Integer userId, Integer id) {
-        return null;
+    /** Sản phẩm liên quan: gợi ý theo hành vi nếu đã đăng nhập, ngược lại là bán chạy. */
+    public List<Product> recommendationsFor(Integer userId, Integer excludeProductId) {
+        try {
+            if (userId != null) {
+                return productDAO.findRecommendedForUser(userId, excludeProductId, 8);
+            }
+            return productDAO.findBestsellers(8);
+        } catch (SQLException e) {
+            throw new IllegalStateException("Không tải được sản phẩm liên quan", e);
+        }
     }
 }

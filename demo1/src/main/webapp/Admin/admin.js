@@ -166,7 +166,6 @@ const resources = [
 const seedData = {
   users:[
     {id:'USR-001',employeeCode:'NV-001',name:'Trần Hòa',email:'hoa.tran@printkraft.vn',phone:'0901234567',type:'Nội bộ',department:'Nền tảng',position:'Quản trị hệ thống',startDate:'2024-01-08',employmentStatus:'Đang làm',roleId:'ROLE-ADMIN',status:'Hoạt động',lastLogin:'26/09/2026 10:44',twoFactor:true},
-    {id:'USR-002',employeeCode:'NV-002',name:'Lê Phương',email:'phuong.le@printkraft.vn',phone:'0912456789',type:'Nội bộ',department:'Kho vận',position:'Quản lý kho',startDate:'2024-06-17',employmentStatus:'Đang làm',roleId:'ROLE-WAREHOUSE',status:'Hoạt động',lastLogin:'26/09/2026 09:10',twoFactor:true},
     {id:'USR-005',employeeCode:'NV-003',name:'Nguyễn Linh',email:'linh.nguyen@printkraft.vn',phone:'0903555777',type:'Nội bộ',department:'Vận hành',position:'Quản lý đơn hàng',startDate:'2025-02-10',employmentStatus:'Đang làm',roleId:'ROLE-OPS',status:'Hoạt động',lastLogin:'26/09/2026 08:55',twoFactor:true},
     {id:'USR-006',employeeCode:'NV-004',name:'Phạm Minh',email:'minh.pham@printkraft.vn',phone:'0938111222',type:'Nội bộ',department:'Hỗ trợ',position:'Chuyên viên CSKH',startDate:'2025-05-12',employmentStatus:'Đang làm',roleId:'ROLE-OPS',status:'Hoạt động',lastLogin:'25/09/2026 17:40',twoFactor:true},
     {id:'USR-007',employeeCode:'NV-005',name:'Lê Trang',email:'trang.le@printkraft.vn',phone:'0988222111',type:'Nội bộ',department:'Tài chính',position:'Kế toán hợp đồng',startDate:'2025-03-03',employmentStatus:'Đang làm',roleId:'ROLE-OPS',status:'Hoạt động',lastLogin:'26/09/2026 08:20',twoFactor:true},
@@ -199,13 +198,11 @@ const seedData = {
   roles:[
     {id:'ROLE-ADMIN',name:'Quản trị viên',scope:'Toàn quyền hệ thống',system:true,permissions:{users:true,orders:true,products:true,suppliers:true,inventory:true,contracts:true,platform:true,notifications:true}},
     {id:'ROLE-OPS',name:'Quản lý vận hành',scope:'Đơn hàng, NCC, tranh chấp và thông báo',system:false,permissions:{users:true,orders:true,products:true,suppliers:true,inventory:true,contracts:true,platform:false,notifications:true}},
-    {id:'ROLE-WAREHOUSE',name:'Quản lý kho',scope:'Nhập xuất tồn và kiểm kê kho',system:false,permissions:{users:false,orders:true,products:false,suppliers:false,inventory:true,contracts:false,platform:false,notifications:false}},
     {id:'ROLE-SUPPLIER',name:'Nhà cung cấp',scope:'Đơn được phân công và vật tư liên quan',system:true,permissions:{users:false,orders:true,products:false,suppliers:false,inventory:true,contracts:false,platform:false,notifications:false}},
     {id:'ROLE-CUSTOMER',name:'Khách hàng doanh nghiệp',scope:'Theo dõi đơn và hợp đồng của doanh nghiệp',system:true,permissions:{users:false,orders:true,products:false,suppliers:false,inventory:false,contracts:true,platform:false,notifications:false}}
   ],
   accessRequests:[
     {id:'REQ-001',user:'Nguyễn Linh',roleId:'ROLE-OPS',reason:'Phụ trách điều phối miền Nam',status:'Chờ duyệt'},
-    {id:'REQ-002',user:'Phạm Minh',roleId:'ROLE-WAREHOUSE',reason:'Hỗ trợ kiểm kê cuối tháng',status:'Chờ duyệt'}
   ],
   suppliers:[
     {id:'NCC-001',name:'Sài Gòn Print',taxCode:'0312345678',area:'TP.HCM',region:'Miền Nam',email:'ops@sgprint.vn',phone:'02838123456',permissions:['Nhận đơn','Tự báo giá'],sla:96,contract:'HD-2026-014',status:'Hoạt động'},

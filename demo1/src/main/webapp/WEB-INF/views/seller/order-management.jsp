@@ -90,6 +90,225 @@
                 </c:if>
             </c:if>
 
+            <div style="display:flex; gap:10px; margin-bottom:16px;">
+                <a href="${ctx}${baseUrl}" class="btn ${empty is3D or not is3D ? 'primary' : ''}" style="text-decoration:none; padding:8px 16px; font-weight:600;">📦 Đơn hàng thường</a>
+                <a href="${ctx}${baseUrl}?type=3d" class="btn ${is3D ? 'primary' : ''}" style="text-decoration:none; padding:8px 16px; font-weight:600; display:inline-flex; align-items:center; gap:6px;">
+                    🧊 Đơn in 3D theo yêu cầu
+                    <c:if test="${pendingQuotes > 0}">
+                        <span style="background:#e03131; color:white; border-radius:10px; padding:1px 7px; font-size:11px; font-weight:700;">${pendingQuotes}</span>
+                    </c:if>
+                </a>
+            </div>
+
+            <c:choose>
+                <c:when test="${is3D}">
+                    <div class="section-grid">
+                        <div class="metric-card">
+                            <div>
+                                <div class="metric-title">Tổng đơn in 3D</div>
+                                <div class="metric-value num">${fn:length(customOrders)}</div>
+                                <div class="metric-note">Tất cả đơn in 3D gửi đến xưởng</div>
+                            </div>
+                            <div class="metric-icon">🧊</div>
+                        </div>
+                        <div class="metric-card">
+                            <div>
+                                <div class="metric-title">Chờ báo giá</div>
+                                <div class="metric-value num">${pendingQuotes}</div>
+                                <div class="metric-note">Đơn mới cần xưởng nhập giá</div>
+                            </div>
+                            <div class="metric-icon amber">⏱</div>
+                        </div>
+                        <div class="metric-card">
+                            <div>
+                                <div class="metric-title">Xưởng gia công</div>
+                                <div class="metric-value" style="font-size:18px; font-weight:600; color:var(--text);"><c:out value="${shopName}"/></div>
+                                <div class="metric-note">Nhận file & sản xuất theo yêu cầu</div>
+                            </div>
+                            <div class="metric-icon green">🏭</div>
+                        </div>
+                    </div>
+
+                    <div class="panel">
+                        <div class="panel-head">
+                            <div>
+                                <h3>Danh sách đơn in 3D theo yêu cầu</h3>
+                                <div class="panel-subtitle">Dữ liệu đơn từ khách hàng kèm file 3D (.STL / .OBJ)</div>
+                            </div>
+                            <div class="inline-actions">
+                                <a class="btn" href="${ctx}${baseUrl}?type=3d">↻ Tải lại</a>
+                            </div>
+                        </div>
+
+                        <form method="get" action="${ctx}${baseUrl}" class="toolbar">
+                            <input type="hidden" name="type" value="3d">
+                            <label for="statusFilter3d" style="font-size:12.5px; color:var(--muted); font-weight:600;">Lọc theo trạng thái</label>
+                            <select id="statusFilter3d" name="status">
+                                <option value="" ${empty selected3DStatus ? 'selected' : ''}>Tất cả trạng thái</option>
+                                <option value="PENDING_QUOTE" ${selected3DStatus == 'PENDING_QUOTE' ? 'selected' : ''}>Chờ xưởng báo giá</option>
+                                <option value="QUOTED" ${selected3DStatus == 'QUOTED' ? 'selected' : ''}>Đã gửi báo giá</option>
+                                <option value="WAITING_PAYMENT" ${selected3DStatus == 'WAITING_PAYMENT' ? 'selected' : ''}>Chờ khách thanh toán</option>
+                                <option value="PRODUCING" ${selected3DStatus == 'PRODUCING' ? 'selected' : ''}>Đang in / gia công</option>
+                                <option value="SHIPPING" ${selected3DStatus == 'SHIPPING' ? 'selected' : ''}>Đang giao hàng</option>
+                                <option value="COMPLETED" ${selected3DStatus == 'COMPLETED' ? 'selected' : ''}>Hoàn thành</option>
+                            </select>
+                            <button type="submit" class="btn primary">Lọc</button>
+                            <a class="btn" href="${ctx}${baseUrl}?type=3d">Bỏ lọc</a>
+                        </form>
+
+                        <c:choose>
+                            <c:when test="${empty customOrders}">
+                                <div class="empty-state">
+                                    <strong>Chưa có đơn in 3D nào</strong>
+                                    Hiện chưa có khách hàng nào gửi đơn in 3D theo tiêu chí lọc này.
+                                </div>
+                            </c:when>
+                            <c:otherwise>
+                                <div class="table-wrap">
+                                    <table>
+                                        <thead>
+                                        <tr>
+                                            <th>Mã đơn</th>
+                                            <th>Khách hàng & Giao nhận</th>
+                                            <th>Mô hình 3D</th>
+                                            <th>Thông số in</th>
+                                            <th>Báo giá</th>
+                                            <th>Trạng thái</th>
+                                            <th>Thao tác xưởng</th>
+                                        </tr>
+                                        </thead>
+                                        <tbody>
+                                        <c:forEach items="${customOrders}" var="co">
+                                            <tr>
+                                                <td>
+                                                    <div class="order-id">#<c:out value="${co.orderCode}"/></div>
+                                                    <div class="mono" style="font-size:11px; color:var(--muted); margin-top:3px;"><c:out value="${co.createdAtText}"/></div>
+                                                </td>
+                                                <td>
+                                                    <strong><c:out value="${co.recipientName}"/></strong>
+                                                    <div class="table-note">📞 <c:out value="${co.recipientPhone}"/></div>
+                                                    <div class="table-note" style="max-width:200px; word-break:break-word;">📍 <c:out value="${co.shippingAddress}"/></div>
+                                                    <c:if test="${not empty co.customerNotes}">
+                                                        <div style="font-size:11.5px; color:#495057; background:#f8f9fa; border-left:2px solid #adb5bd; padding:2px 6px; margin-top:4px; border-radius:3px;">
+                                                            💬 <c:out value="${co.customerNotes}"/>
+                                                        </div>
+                                                    </c:if>
+                                                </td>
+                                                <td>
+                                                    <div style="font-weight:600; display:flex; align-items:center; gap:4px;">
+                                                        📦 <c:out value="${co.fileName}"/>
+                                                    </div>
+                                                    <div class="table-note">Định dạng: <span style="text-transform:uppercase; font-weight:600;"><c:out value="${co.fileExt}"/></span> · <c:out value="${co.fileSizeText}"/></div>
+                                                    <div class="table-note">Kích thước: <c:out value="${co.dimensionsText}"/></div>
+                                                    <div style="margin-top:6px;">
+                                                        <a href="${ctx}/download-3d-model?id=${co.orderId}" class="btn" style="padding:4px 8px; font-size:11.5px; display:inline-flex; align-items:center; gap:4px; color:var(--cobalt); text-decoration:none;" download>
+                                                            ⬇ Tải file 3D
+                                                        </a>
+                                                    </div>
+                                                </td>
+                                                <td>
+                                                    <div><strong>Công nghệ:</strong> <c:out value="${co.technology}"/></div>
+                                                    <div class="table-note"><strong>Vật liệu:</strong> <c:out value="${co.material}"/></div>
+                                                    <div class="table-note" style="display:flex; align-items:center; gap:4px;">
+                                                        <strong>Màu:</strong>
+                                                        <span style="display:inline-block; width:10px; height:10px; border-radius:50%; background:<c:out value='${co.colorHex}'/>; border:1px solid #dee2e6;"></span>
+                                                        <c:out value="${co.colorName}"/>
+                                                    </div>
+                                                    <div class="table-note"><strong>Số lượng:</strong> <span style="font-weight:700; color:#1864ab;"><c:out value="${co.quantity}"/></span> cái</div>
+                                                </td>
+                                                <td>
+                                                    <c:choose>
+                                                        <c:when test="${not empty co.quotePrice and co.quotePrice > 0}">
+                                                            <div style="font-size:14px; font-weight:700; color:#2b8a3e;">
+                                                                <fmt:formatNumber value="${co.quotePrice}" groupingUsed="true"/>đ
+                                                            </div>
+                                                            <c:if test="${not empty co.quoteNote}">
+                                                                <div class="table-note" style="font-style:italic; max-width:160px;">"<c:out value="${co.quoteNote}"/>"</div>
+                                                            </c:if>
+                                                            <div class="table-note" style="font-size:10.5px; color:var(--muted);"><c:out value="${co.quotedAtText}"/></div>
+                                                        </c:when>
+                                                        <c:otherwise>
+                                                            <span style="color:#e03131; font-size:12px; font-weight:600;">Chưa báo giá</span>
+                                                        </c:otherwise>
+                                                    </c:choose>
+                                                </td>
+                                                <td>
+                                                    <c:choose>
+                                                        <c:when test="${co.orderStatus == 'PENDING_QUOTE'}"><span class="pill amber"><span class="dot"></span>Chờ báo giá</span></c:when>
+                                                        <c:when test="${co.orderStatus == 'QUOTED'}"><span class="pill blue"><span class="dot"></span>Đã báo giá</span></c:when>
+                                                        <c:when test="${co.orderStatus == 'WAITING_PAYMENT'}"><span class="pill blue"><span class="dot"></span>Chờ thanh toán</span></c:when>
+                                                        <c:when test="${co.orderStatus == 'PRODUCING'}"><span class="pill blue" style="background:#e7f5ff; color:#1864ab;"><span class="dot"></span>Đang in 3D</span></c:when>
+                                                        <c:when test="${co.orderStatus == 'SHIPPING'}"><span class="pill blue"><span class="dot"></span>Đang giao</span></c:when>
+                                                        <c:when test="${co.orderStatus == 'COMPLETED'}"><span class="pill green"><span class="dot"></span>Hoàn tất</span></c:when>
+                                                        <c:otherwise><span class="pill red"><span class="dot"></span><c:out value="${co.statusLabel}"/></span></c:otherwise>
+                                                    </c:choose>
+                                                    <div class="table-note" style="margin-top:3px;">
+                                                        <c:out value="${co.paymentMethod}"/> · <span style="font-weight:600; color:${co.paymentStatus == 'PAID' ? '#2b8a3e' : '#e03131'}"><c:out value="${co.paymentStatus == 'PAID' ? 'Đã TT' : 'Chưa TT'}"/></span>
+                                                    </div>
+                                                </td>
+                                                <td>
+                                                    <c:choose>
+                                                        <c:when test="${co.orderStatus == 'PENDING_QUOTE' or empty co.quotePrice or co.quotePrice <= 0}">
+                                                            <form method="post" action="${ctx}${baseUrl}" class="status-form js-status-form" style="display:flex; flex-direction:column; gap:6px; align-items:flex-start;">
+                                                                <input type="hidden" name="csrfToken" value="<c:out value='${csrfToken}'/>">
+                                                                <input type="hidden" name="action" value="quote_3d">
+                                                                <input type="hidden" name="orderId" value="${co.orderId}">
+                                                                <input type="number" name="quotePrice" min="1000" step="1000" placeholder="Giá tiền (VNĐ)" required style="width:130px; font-weight:600;">
+                                                                <input type="text" name="quoteNote" maxlength="255" placeholder="Ghi chú báo giá..." style="width:130px;">
+                                                                <button type="submit" class="mini-btn primary" style="background:#1971c2; color:white; border:none; padding:6px 12px; border-radius:6px; cursor:pointer; font-weight:600;">Gửi báo giá</button>
+                                                            </form>
+                                                        </c:when>
+                                                        <c:when test="${co.orderStatus == 'QUOTED' or co.orderStatus == 'WAITING_PAYMENT'}">
+                                                            <div style="display:flex; flex-direction:column; gap:4px;">
+                                                                <span class="thanks-note">Chờ khách duyệt</span>
+                                                                <form method="post" action="${ctx}${baseUrl}" class="status-form js-status-form">
+                                                                    <input type="hidden" name="csrfToken" value="<c:out value='${csrfToken}'/>">
+                                                                    <input type="hidden" name="action" value="quote_3d">
+                                                                    <input type="hidden" name="orderId" value="${co.orderId}">
+                                                                    <input type="number" name="quotePrice" value="${co.quotePrice}" min="1000" step="1000" placeholder="Sửa giá" required style="width:110px;">
+                                                                    <button type="submit" class="mini-btn" style="background:#f1f3f5; border:1px solid #ced4da; padding:4px 8px; border-radius:5px; cursor:pointer; font-size:11px;">Cập nhật lại giá</button>
+                                                                </form>
+                                                            </div>
+                                                        </c:when>
+                                                        <c:when test="${co.orderStatus == 'PRODUCING'}">
+                                                            <form method="post" action="${ctx}${baseUrl}" class="status-form js-status-form" style="display:flex; flex-direction:column; gap:6px; align-items:flex-start;">
+                                                                <input type="hidden" name="csrfToken" value="<c:out value='${csrfToken}'/>">
+                                                                <input type="hidden" name="action" value="update_status_3d">
+                                                                <input type="hidden" name="orderId" value="${co.orderId}">
+                                                                <select name="status" style="width:140px;">
+                                                                    <option value="SHIPPING">Chuyển sang: Đang giao hàng</option>
+                                                                    <option value="COMPLETED">Chuyển sang: Hoàn tất</option>
+                                                                </select>
+                                                                <button type="submit" class="mini-btn primary" style="background:#2f9e44; color:white; border:none; padding:6px 10px; border-radius:6px; cursor:pointer;">Cập nhật tiến độ</button>
+                                                            </form>
+                                                        </c:when>
+                                                        <c:when test="${co.orderStatus == 'SHIPPING'}">
+                                                            <form method="post" action="${ctx}${baseUrl}" class="status-form js-status-form">
+                                                                <input type="hidden" name="csrfToken" value="<c:out value='${csrfToken}'/>">
+                                                                <input type="hidden" name="action" value="update_status_3d">
+                                                                <input type="hidden" name="orderId" value="${co.orderId}">
+                                                                <input type="hidden" name="status" value="COMPLETED">
+                                                                <button type="submit" class="mini-btn primary" style="background:#2f9e44; color:white; border:none; padding:6px 12px; border-radius:6px; cursor:pointer;">✓ Xác nhận đã giao</button>
+                                                            </form>
+                                                        </c:when>
+                                                        <c:when test="${co.orderStatus == 'COMPLETED'}">
+                                                            <span style="color:#2b8a3e; font-size:12.5px; font-weight:600;">✓ Đơn đã hoàn tất</span>
+                                                        </c:when>
+                                                        <c:otherwise>
+                                                            <span class="thanks-note">—</span>
+                                                        </c:otherwise>
+                                                    </c:choose>
+                                                </td>
+                                            </tr>
+                                        </c:forEach>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </c:otherwise>
+                        </c:choose>
+                    </div>
+                </c:when>
+                <c:otherwise>
             <div class="section-grid">
                 <div class="metric-card">
                     <div>
@@ -262,6 +481,8 @@
                     </c:otherwise>
                 </c:choose>
             </div>
+            </c:otherwise>
+            </c:choose>
 
         </div>
     </div>

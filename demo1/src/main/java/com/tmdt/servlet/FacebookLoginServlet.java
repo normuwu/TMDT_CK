@@ -58,6 +58,14 @@ public class FacebookLoginServlet extends HttpServlet {
                 user = userOpt.get();
             }
 
+            // Khóa / chưa xác minh / vai trò không hỗ trợ -> không cho đăng nhập.
+            if (user.getRole() == null || user.getStatus() == UserStatus.LOCKED
+                    || !user.isEmailVerified()) {
+                response.sendRedirect(request.getContextPath()
+                        + Views.LOGIN_URL + "?error=account_unavailable");
+                return;
+            }
+
             // 1. Giữ lại Cart cũ & tái tạo Session chống Session Fixation
             HttpSession oldSession = request.getSession(false);
             Cart guestCart = oldSession == null ? null : (Cart) oldSession.getAttribute("cart");

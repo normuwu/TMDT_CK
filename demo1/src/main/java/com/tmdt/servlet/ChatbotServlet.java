@@ -28,8 +28,8 @@ public class ChatbotServlet extends HttpServlet {
         request.setCharacterEncoding("UTF-8");
         response.setContentType("application/json; charset=UTF-8");
 
+        // Không ghi log nội dung khách nhập (có thể chứa thông tin cá nhân).
         String userMessage = request.getParameter("message");
-        System.out.println("[CHATBOT] 1. nhận message: " + userMessage);
 
         if (userMessage == null || userMessage.trim().isEmpty()) {
             response.getWriter().write("{\"reply\":\"Bạn hãy nhập câu hỏi nhé.\"}");
@@ -40,8 +40,6 @@ public class ChatbotServlet extends HttpServlet {
         StringBuilder dbContext = new StringBuilder();
         try {
             List<Product> products = productDAO.getTopNewProducts(5);
-            System.out.println("[CHATBOT] 2. DB xong, số sp: "
-                    + (products == null ? 0 : products.size()));
             if (products != null && !products.isEmpty()) {
                 dbContext.append("Danh sách sản phẩm cửa hàng đang bán (Giá VNĐ):\n");
                 for (Product p : products) {
@@ -54,21 +52,24 @@ public class ChatbotServlet extends HttpServlet {
             e.printStackTrace();
         }
 
-        // 2. System prompt
+        // 2. System prompt — chỉ mô tả đúng nghiệp vụ đang chạy trong code:
+        //    đơn hàng hiện miễn phí vận chuyển, đổi trả 7 ngày khi lỗi từ xưởng,
+        //    thời gian in/giao phụ thuộc sản phẩm và do xưởng xác nhận.
         String systemPrompt = "Bạn là trợ lý AI ảo của hệ thống In 3D PrintKraft. "
                 + "Bạn chỉ được trả lời thông tin dựa trên dữ liệu sau đây. "
+                + "Không được tự bịa giá, khuyến mãi, chính sách hoặc sản phẩm không có trong dữ liệu. "
                 + "Nếu khách hàng hỏi ngoài lề (thời tiết, toán học, chính trị, code, v.v.), "
                 + "hãy từ chối lịch sự và nói rằng bạn chỉ hỗ trợ dịch vụ PrintKraft.\n\n"
                 + "Chính sách của PrintKraft:\n"
-                + "- Phí vận chuyển: Miễn phí cho đơn từ 500k. Đơn dưới 500k phí 30k.\n"
-                + "- Thời gian in: Mô hình 3D (1-3 ngày), Áo thun (3-5 ngày).\n"
-                + "- Trả hàng: Đổi trả trong 7 ngày nếu lỗi từ xưởng.\n\n"
+                + "- Vận chuyển: miễn phí cho mọi đơn hàng.\n"
+                + "- Xưởng xác nhận đơn trong vòng 30 phút; thời gian in và giao hàng "
+                + "phụ thuộc từng sản phẩm, xưởng sẽ thông báo khi xác nhận đơn.\n"
+                + "- Đổi trả trong 7 ngày nếu lỗi do xưởng.\n"
+                + "- Khách có thể theo dõi đơn tại mục Đơn hàng sau khi đăng nhập.\n\n"
                 + dbContext;
 
-        // 3. Gọi Gemini
-        System.out.println("[CHATBOT] 3. gọi Gemini...");
+        // 3. Gọi Gemini (không log nội dung hội thoại)
         String aiReply = GeminiUtil.askGemini(systemPrompt, userMessage);
-        System.out.println("[CHATBOT] 4. Gemini xong: " + aiReply);
 
         // 4. Trả JSON
         response.getWriter().write("{\"reply\":" + JsonUtil.quote(aiReply) + "}");

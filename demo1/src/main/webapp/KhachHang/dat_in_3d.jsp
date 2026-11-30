@@ -19,6 +19,17 @@
 </head>
 <body data-page="studio">
 <jsp:include page="/WEB-INF/views/common/session-info.jsp" />
+<%
+    String defName = (String) request.getAttribute("defaultRecipientName");
+    String defPhone = (String) request.getAttribute("defaultPhone");
+    String defAddress = (String) request.getAttribute("defaultAddress");
+    java.util.List<com.tmdt.dao.CustomOrderDAO.SimpleShop> activeShops = 
+        (java.util.List<com.tmdt.dao.CustomOrderDAO.SimpleShop>) request.getAttribute("activeShops");
+    if (defName == null) {
+        com.tmdt.model.SessionUser su = com.tmdt.util.AuthUtil.currentUser(request);
+        if (su != null) defName = su.getFullName();
+    }
+%>
 
 <!-- Header + menu do printkraft.js vẽ (mục "Tự thiết kế" được tô sáng nhờ data-page="studio") -->
 <div id="site-header"></div>
@@ -99,7 +110,7 @@
                 <!-- 1. Upload -->
                 <section class="panel" aria-label="Tải mô hình 3D">
                     <h3>Mô hình 3D</h3>
-                    <p class="sub">Định dạng hỗ trợ: STL, OBJ, 3MF, STEP/STP. Dung lượng tối đa 60 MB.</p>
+                    <p class="sub">Định dạng hỗ trợ: STL, OBJ. Dung lượng tối đa 60 MB.</p>
 
                     <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Chọn file mô hình 3D">
                         <div class="ic">⬆</div>
@@ -108,10 +119,9 @@
                         <span class="btn-primary btn-sm">Chọn file</span>
                         <div class="formats">
                             <span class="pill">.STL</span><span class="pill">.OBJ</span>
-                            <span class="pill">.3MF</span><span class="pill">.STEP</span><span class="pill">.STP</span>
                         </div>
                     </div>
-                    <input type="file" id="fileInput" accept=".stl,.obj,.3mf,.step,.stp" hidden>
+                    <input type="file" id="fileInput" accept=".stl,.obj" hidden>
 
                     <div class="opt-group" style="margin:24px 0 0;">
                         <label for="qtyInput">Số lượng</label>
@@ -277,6 +287,42 @@
                     </div>
                 </section>
 
+                <!-- Thông tin nhận hàng & Xưởng in -->
+                <section class="panel" aria-label="Thông tin nhận hàng">
+                    <h3>Thông tin nhận hàng &amp; Xưởng in</h3>
+                    <p class="sub">Vui lòng kiểm tra địa chỉ giao hàng và xưởng gia công mong muốn.</p>
+                    <div class="field-row" style="grid-template-columns:repeat(2,1fr);">
+                        <div class="field">
+                            <label for="recipientName">Họ tên người nhận <span style="color:#e03131;">*</span></label>
+                            <input type="text" id="recipientName" name="recipientName" required placeholder="Nguyễn Văn A" value="<%= defName != null ? defName : "" %>">
+                        </div>
+                        <div class="field">
+                            <label for="recipientPhone">Số điện thoại nhận hàng <span style="color:#e03131;">*</span></label>
+                            <input type="tel" id="recipientPhone" name="recipientPhone" required placeholder="0912345678" value="<%= defPhone != null ? defPhone : "" %>">
+                        </div>
+                    </div>
+                    <div class="field" style="margin-top:12px;">
+                        <label for="shippingAddress">Địa chỉ giao hàng chi tiết <span style="color:#e03131;">*</span></label>
+                        <input type="text" id="shippingAddress" name="shippingAddress" required placeholder="Số nhà, tên đường, phường/xã, quận/huyện, tỉnh/TP" value="<%= defAddress != null ? defAddress : "" %>">
+                    </div>
+                    <div class="field" style="margin-top:12px;">
+                        <label for="shopSelect">Xưởng in mong muốn</label>
+                        <select id="shopSelect" name="shopId">
+                                                        <option value="">PrintKraft tự động chọn xưởng tối ưu nhất</option>
+                            <%
+                                if (activeShops != null) {
+                                    for (com.tmdt.dao.CustomOrderDAO.SimpleShop s : activeShops) {
+                            %>
+                                                        <option value="<%= s.shopId() %>"><%= s.shopName() %></option>
+                            <%
+                                    }
+                                }
+                            %>
+                                                    </select>
+                        <span style="font-size:12px; color:var(--ink-soft); margin-top:4px; display:block;">Hệ thống sẽ điều phối tới xưởng chuyên môn cao nhất phù hợp vật liệu của bạn.</span>
+                    </div>
+                </section>
+
                 <!-- 7. Tổng quan -->
                 <section class="summary-card" aria-label="Tổng quan đơn hàng">
                     <h3>Tổng quan đơn hàng</h3>
@@ -347,15 +393,16 @@
         <button class="modal-close" type="button" data-close>×</button>
         <div class="success-screen" style="text-align:center;">
             <div class="success-icon">✓</div>
-            <h3>Đã gửi yêu cầu in</h3>
+            <h3>Đã gửi yêu cầu in 3D</h3>
             <p class="sub" style="margin-bottom:0;">Xưởng sẽ kiểm tra file và gửi báo giá trong vòng 2 giờ làm việc.</p>
             <div class="order-code" id="orderCode">#3D-000000</div>
         </div>
         <div class="summary-card" style="box-shadow:none; margin-top:10px;">
             <div id="confirmSummary"></div>
         </div>
-        <div class="actions" style="margin-top:18px;">
-            <button type="button" class="btn-primary" data-close style="flex:1;">Đã hiểu</button>
+        <div class="actions" style="margin-top:18px; display:flex; gap:10px;">
+            <a href="<%= request.getContextPath() %>/KhachHang/don-hang-3d" class="btn-primary" style="flex:1; text-align:center; text-decoration:none; padding:12px 16px;">Xem đơn hàng của tôi →</a>
+            <button type="button" class="btn-secondary" data-close style="flex:1;">Tiếp tục đặt in</button>
         </div>
     </div>
 </div>

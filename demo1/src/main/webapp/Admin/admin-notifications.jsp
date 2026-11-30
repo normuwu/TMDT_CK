@@ -26,14 +26,12 @@
       <a class="nav-item" href="admin-ncc.jsp"><span class="ic">🏢</span> Nhà cung cấp</a>
       <a class="nav-item" href="admin-inventory.jsp"><span class="ic">▦</span> Quản lý kho</a>
       <a class="nav-item" href="admin-contracts.jsp"><span class="ic">§</span> Hợp đồng</a>
-      <a class="nav-item" href="admin.jsp#disputes"><span class="ic">⚠️</span> Tranh chấp <span style="margin-left:auto; background:var(--red); color:white; font-size:10px; padding:1px 6px; border-radius:999px;">4</span></a>
+      <a class="nav-item" href="admin.jsp#disputes"><span class="ic">⚠️</span> Tranh chấp</a>
     </div>
     <div class="nav-group">
       <div class="nav-label">Truy cập</div>
       <a class="nav-item" href="admin-users.jsp"><span class="ic">👥</span> Quản lý người dùng</a>
       <a class="nav-item" href="admin-rbac.jsp"><span class="ic">🔐</span> Phân quyền RBAC</a>
-      <a class="nav-item" href="admin.jsp#buyers"><span class="ic">🛍️</span> Người mua</a>
-      <a class="nav-item" href="admin.jsp#staff"><span class="ic">🧑‍💼</span> Nhân sự nội bộ</a>
     </div>
     <div class="nav-group">
       <div class="nav-label">Hệ thống</div>
@@ -44,50 +42,98 @@
     </div>
 
     <div class="sidebar-foot">
-      <div class="avatar">TH</div>
-      <div><strong>Trần Hòa</strong><span>Quản trị viên</span></div>
+      <div class="avatar">AD</div>
+      <div><strong>Quản trị viên</strong><span>PrintKraft Admin</span></div>
     </div>
   </aside>
 
   <div class="main">
     <div class="topbar">
       <div>
-        <h1 id="pageTitle">Thông báo</h1>
-        <div class="sub" id="pageSub">Gửi tin nhắn, cảnh báo và cập nhật đến người dùng</div>
+        <h1>Thông báo</h1>
+        <div class="sub">Soạn, hẹn giờ và gửi thông báo tới tài khoản thật trong hệ thống</div>
       </div>
       <div class="topbar-right">
-        <input class="search-box" placeholder="Tìm nhanh trong thông báo...">
-        <div class="icon-btn" onclick="toast('Bạn có 3 thông báo mới')">🔔<span class="dot"></span></div>
-        <div class="icon-btn" onclick="toast('Hộp thư đến: 5 tin nhắn chưa đọc')">✉️</div>
+        <a class="search-box" href="admin-inventory.jsp" style="text-decoration:none;">▦ Quản lý kho</a>
+        <a class="icon-btn" href="<%= request.getContextPath() %>/Admin/admin.jsp" title="Về bảng điều khiển">▤</a>
       </div>
     </div>
 
     <div class="content">
-      <div class="tab-content active" id="page-notifications">
-        <div class="section-grid">
-          <div class="metric-card"><div><div class="metric-title">Đã gửi</div><div class="metric-value num" id="sentNotificationCount">0</div><div class="metric-note">Trong lịch sử hiện tại</div></div><div class="metric-icon">🔔</div></div>
-          <div class="metric-card"><div><div class="metric-title">Đã lên lịch</div><div class="metric-value num" id="scheduledNotificationCount">0</div><div class="metric-note">Sẽ gửi đúng thời điểm đã chọn</div></div><div class="metric-icon green">✓</div></div>
-          <div class="metric-card"><div><div class="metric-title">Bản nháp</div><div class="metric-value num" id="draftNotificationCount">0</div><div class="metric-note">Chưa gửi đến người dùng</div></div><div class="metric-icon amber">✎</div></div>
-        </div>
-        <div class="cols">
-          <form class="panel" id="notificationForm" onsubmit="submitNotification(event)">
-            <div class="panel-head"><div><h3>Soạn thông báo</h3><div class="panel-subtitle">Gửi ngay, lên lịch hoặc lưu nháp</div></div><span class="pill blue">Đa kênh</span></div>
-            <div class="form-grid">
-              <div class="form-field"><label>Đối tượng nhận</label><select id="notificationAudience" required><option>Tất cả người dùng</option><option>Nhân sự nội bộ</option><option>Nhà cung cấp</option><option>Khách hàng doanh nghiệp</option></select></div>
-              <div class="form-field"><label>Kênh gửi</label><select id="notificationChannel" required><option>In-app + Email</option><option>Chỉ in-app</option><option>Email</option><option>SMS</option></select></div>
-              <div class="form-field"><label>Tiêu đề</label><input id="notificationTitle" maxlength="100" required placeholder="VD: Lịch bảo trì hệ thống"></div>
-              <div class="form-field"><label>Mức độ</label><select id="notificationLevel"><option>Thông tin</option><option>Cảnh báo</option><option>Khẩn cấp</option></select></div>
-              <div class="form-field"><label>Thời điểm gửi</label><select id="notificationTiming" onchange="toggleScheduleField()"><option value="now">Gửi ngay</option><option value="schedule">Lên lịch</option></select></div>
-              <div class="form-field" id="notificationScheduleField" hidden><label>Ngày giờ gửi</label><input type="datetime-local" id="notificationScheduleAt"></div>
-              <div class="form-field full-span"><label>Nội dung</label><textarea id="notificationMessage" maxlength="1000" required placeholder="Nhập nội dung gửi đến người dùng..."></textarea><small class="field-help"><span id="notificationCharCount">0</span>/1000 ký tự</small></div>
-            </div>
-            <div class="panel-actions"><button class="btn" type="button" onclick="saveNotificationDraft()">Lưu nháp</button><button class="btn primary" type="submit">Gửi thông báo</button></div>
-          </form>
-          <div class="panel">
-            <div class="panel-head"><div><h3>Lịch sử thông báo</h3><div class="panel-subtitle">Theo dõi trạng thái gửi và gửi lại</div></div></div>
-            <div class="toolbar"><input id="notificationSearch" placeholder="Tìm tiêu đề" oninput="renderNotifications()"><select id="notificationStatusFilter" onchange="renderNotifications()"><option value="">Tất cả trạng thái</option><option>Đã gửi</option><option>Đã lên lịch</option><option>Bản nháp</option></select></div>
-            <div id="notificationList"></div>
+      <div class="section-grid">
+        <div class="metric-card"><div><div class="metric-title">Đã gửi</div><div class="metric-value num" id="sentNotificationCount">0</div><div class="metric-note">Thông báo đã phát tới người nhận</div></div><div class="metric-icon">🔔</div></div>
+        <div class="metric-card"><div><div class="metric-title">Đã lên lịch</div><div class="metric-value num" id="scheduledNotificationCount">0</div><div class="metric-note">Server tự gửi đúng thời điểm</div></div><div class="metric-icon green">✓</div></div>
+        <div class="metric-card"><div><div class="metric-title">Bản nháp</div><div class="metric-value num" id="draftNotificationCount">0</div><div class="metric-note">Chưa gửi đến người dùng</div></div><div class="metric-icon amber">✎</div></div>
+      </div>
+
+      <div class="cols">
+        <form class="panel" id="notificationForm" onsubmit="submitNotification(event)">
+          <div class="panel-head">
+            <div><h3>Soạn thông báo</h3><div class="panel-subtitle">Gửi ngay, lên lịch hoặc lưu nháp</div></div>
+            <span class="pill blue">Lưu database</span>
           </div>
+          <div class="form-grid">
+            <div class="form-field"><label>Đối tượng nhận</label>
+              <select id="notificationAudience" required>
+                <option value="ALL">Tất cả người dùng</option>
+                <option value="CUSTOMER">Khách hàng</option>
+                <option value="SELLER">Nhà cung cấp / Xưởng in</option>
+                <option value="ADMIN">Quản trị viên</option>
+              </select>
+            </div>
+            <div class="form-field"><label>Kênh gửi</label>
+              <select id="notificationChannel" required>
+                <option value="IN_APP">Chỉ in-app</option>
+                <option value="IN_APP_EMAIL">In-app + Email</option>
+                <option value="EMAIL">Chỉ email</option>
+              </select>
+            </div>
+            <div class="form-field"><label>Tiêu đề</label><input id="notificationTitle" maxlength="200" required placeholder="VD: Lịch bảo trì hệ thống"></div>
+            <div class="form-field"><label>Mức độ</label>
+              <select id="notificationLevel">
+                <option value="INFO">Thông tin</option>
+                <option value="WARNING">Cảnh báo</option>
+                <option value="URGENT">Khẩn cấp</option>
+              </select>
+            </div>
+            <div class="form-field"><label>Thời điểm gửi</label>
+              <select id="notificationTiming" onchange="toggleScheduleField()">
+                <option value="now">Gửi ngay</option>
+                <option value="schedule">Lên lịch</option>
+              </select>
+            </div>
+            <div class="form-field" id="notificationScheduleField" hidden>
+              <label>Ngày giờ gửi</label><input type="datetime-local" id="notificationScheduleAt">
+            </div>
+            <div class="form-field full-span">
+              <label>Nội dung</label>
+              <textarea id="notificationMessage" maxlength="2000" required placeholder="Nhập nội dung gửi đến người dùng..."></textarea>
+              <small class="field-help"><span id="notificationCharCount">0</span>/2000 ký tự</small>
+            </div>
+          </div>
+          <div class="panel-actions">
+            <button class="btn" type="button" onclick="saveNotificationDraft()">Lưu nháp</button>
+            <button class="btn primary" type="submit">Gửi thông báo</button>
+          </div>
+          <div class="field-help" style="padding:0 20px 16px;justify-content:flex-start;">
+            Email chỉ được đánh dấu “đã gửi” khi SMTP thực sự gửi thành công; nếu chưa cấu hình SMTP, thông báo vẫn được lưu và hiển thị in-app.
+          </div>
+        </form>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div><h3>Lịch sử thông báo</h3><div class="panel-subtitle">Trạng thái gửi, người nhận và tỉ lệ đọc</div></div>
+          </div>
+          <div class="toolbar">
+            <input id="notificationSearch" placeholder="Tìm tiêu đề" oninput="renderNotifications()">
+            <select id="notificationStatusFilter" onchange="renderNotifications()">
+              <option value="">Tất cả trạng thái</option>
+              <option value="SENT">Đã gửi</option>
+              <option value="SCHEDULED">Đã lên lịch</option>
+              <option value="DRAFT">Bản nháp</option>
+            </select>
+          </div>
+          <div id="notificationList"><div class="empty-state">Đang tải dữ liệu…</div></div>
         </div>
       </div>
     </div>
@@ -127,6 +173,12 @@
 
 <div class="toast" id="toast">Đã thực hiện</div>
 
+<script>
+  window.PK_ADMIN = {
+    ctx: '<%= request.getContextPath() %>',
+    csrf: '<%= session.getAttribute("csrfToken") %>'
+  };
+</script>
 <script src="admin-notifications.js"></script>
 </body>
 </html>

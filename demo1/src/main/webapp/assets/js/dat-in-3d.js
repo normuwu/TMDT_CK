@@ -115,7 +115,7 @@ const TOLERANCES = [
     {id:'custom',name:'Dung sai riêng', value:null, desc:'Tự nhập mức dung sai bạn cần.'}
 ];
 
-const ACCEPTED_EXT = ['stl','obj','3mf','step','stp'];
+const ACCEPTED_EXT = ['stl','obj'];
 const PREVIEWABLE  = ['stl','obj'];
 const MAX_SIZE_MB  = 60;
 
@@ -157,19 +157,22 @@ const matName = () => (getMaterials().find(m => m.id === state.material) || {}).
 /** Kích thước cuối cùng sau khi áp size mode */
 function finalSize(){
     if(!state.base) return null;
+    const b = state.base;
     if(state.sizeMode === 'scale'){
         const k = (state.scale || 100) / 100;
-        return {x:state.base.x*k, y:state.base.y*k, z:state.base.z*k, k};
+        return {x:b.x*k, y:b.y*k, z:b.z*k, kx:k, ky:k, kz:k, k};
     }
     if(state.sizeMode === 'custom' && state.custom.x && state.custom.y && state.custom.z){
-        return {x:state.custom.x, y:state.custom.y, z:state.custom.z, k:state.custom.x/state.base.x};
+        const c = state.custom;
+        const kx = c.x/(b.x||1), ky = c.y/(b.y||1), kz = c.z/(b.z||1);
+        return {x:c.x, y:c.y, z:c.z, kx, ky, kz, k:(kx+ky+kz)/3};
     }
-    return {x:state.base.x, y:state.base.y, z:state.base.z, k:1};
+    return {x:b.x, y:b.y, z:b.z, kx:1, ky:1, kz:1, k:1};
 }
 function finalVolume(){
     const s = finalSize();
     if(!s || state.volume == null) return null;
-    return state.volume * Math.pow(s.k || 1, 3);
+    return state.volume * s.kx * s.ky * s.kz;
 }
 
 /* ============================================================
@@ -748,12 +751,40 @@ function validate(){
         if(s.x > b.x || s.y > b.y || s.z > b.z)
             errs.push(`Cấu hình hiện tại có thể không phù hợp với mô hình: kích thước vượt vùng in của ${getTech().name}. Chọn công nghệ khác, thu nhỏ mô hình, hoặc để xưởng kiểm tra.`);
     }
+    const inf = $('advInfill').value;
+    if(inf !== '' && !(+inf >= 0 && +inf <= 100)) errs.push('Mật độ đổ đầy phải từ 0 đến 100%.');
     return errs;
 }
 
-function submit(e){
+async function submit(e){
     e.preventDefault();
     const errs = validate();
+    const recName = ($('recipientName') ? $('recipientName').value : '').trim();
+    const recPhone = ($('recipientPhone') ? $('recipientPhone').value : '').trim();
+    const recAddress = ($('shippingAddress') ? $('shippingAddress').value : '').trim();
+
+    if(!recName) errs.push('Vui lòng nhập họ tên người nhận hàng.');
+    if(!recPhone) errs.push('Vui lòng nhập số điện thoại nhận hàng.');
+    if(!recAddress) errs.push('Vui lòng nhập địa chỉ giao hàng.');
+
+    if(state.file && !['stl','obj'].includes((state.ext||'').toLowerCase())){
+        errs.push('Hệ thống hiện tại tiếp nhận file mô hình 3D định dạng .stl hoặc .obj.');
+    }
+
+    const sess = $('pk-session');
+    const isLoggedIn = sess && sess.dataset.loggedIn === 'true';
+    const ctx = (sess && sess.dataset.ctx) || '';
+    const csrfToken = (sess && sess.dataset.csrf) || '';
+
+    if(!isLoggedIn){
+        toastErr('Vui lòng đăng nhập trước khi gửi yêu cầu đặt in 3D.');
+        setTimeout(() => {
+            const path = window.location.pathname.slice(ctx.length);   // bỏ contextPath
+            window.location.href = ctx + '/login?redirect=' + encodeURIComponent(path);
+        }, 1200);
+        return;
+    }
+
     const box = $('formError');
     if(errs.length){
         box.className = 'form-error show';
@@ -764,22 +795,84 @@ function submit(e){
     }
     box.className = 'form-error';
 
-    const s = finalSize();
-    $('orderCode').textContent = '#3D-' + Math.floor(100000 + Math.random()*900000);
-    $('confirmSummary').innerHTML = [
-        ['Mô hình', state.file.name],
-        ['Số lượng', state.qty],
-        ['Kích thước', s ? `${fmt(s.x)} × ${fmt(s.y)} × ${fmt(s.z)} mm` : 'Xưởng xác nhận'],
-        ['Công nghệ', getTech().name],
-        ['Vật liệu', matName()],
-        ['Màu', state.colorName],
-        ['Chất lượng', qualityText()],
-        ['Xử lý bề mặt', postText()],
-        ['Dung sai', tolText()]
-    ].map(([k,v]) => `<div class="sum-row"><span>${k}</span><b>${v}</b></div>`).join('');
+    const submitBtn = e.target.querySelector('button[type="submit"]') || $('orderForm').querySelector('button[type="submit"]');
+    if(submitBtn){
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Đang tải file & gửi yêu cầu...';
+    }
 
-    $('confirmModal').classList.add('show');
-    toastOk('Đã gửi yêu cầu in');
+    const s = finalSize();
+    const formData = new FormData();
+    formData.append('file', state.file);
+    formData.append('qty', state.qty);
+    formData.append('scale', s ? Math.max(1, Math.round(s.k * 100)) : 100);
+    if(s){
+        formData.append('dimX', s.x.toFixed(1));
+        formData.append('dimY', s.y.toFixed(1));
+        formData.append('dimZ', s.z.toFixed(1));
+    }
+    const vFinal = finalVolume();
+    if(vFinal) formData.append('volume', vFinal.toFixed(2));
+    formData.append('tech', getTech() ? getTech().name : 'FDM');
+    formData.append('material', matName());
+    formData.append('colorName', state.colorName || 'Đen');
+    formData.append('colorHex', state.colorHex || '#1A1A1A');
+    formData.append('quality', qualityText());
+    formData.append('post', postText());
+    formData.append('tolerance', tolText());
+    formData.append('notes', state.notes || '');
+
+    const infillEl = $('advInfill');
+    if(infillEl && infillEl.value) formData.append('infill', infillEl.value);
+
+    formData.append('recipientName', recName);
+    formData.append('recipientPhone', recPhone);
+    formData.append('shippingAddress', recAddress);
+
+    const shopEl = $('shopSelect');
+    if(shopEl && shopEl.value) formData.append('shopId', shopEl.value);
+
+    try {
+        const uploadUrl = ctx + '/KhachHang/dat-in-3d?csrfToken=' + encodeURIComponent(csrfToken);
+        const resp = await fetch(uploadUrl, {
+            method: 'POST',
+            headers: {
+                'X-Requested-With': csrfToken
+            },
+            body: formData
+        });
+
+        const result = await resp.json();
+        if(resp.ok && result.success){
+            $('orderCode').textContent = '#' + (result.orderCode || '3D-SUCCESS');
+            $('confirmSummary').innerHTML = [
+                ['Mã đơn hàng', result.orderCode || ''],
+                ['Mô hình', state.file.name],
+                ['Số lượng', state.qty + ' cái'],
+                ['Kích thước', s ? `${fmt(s.x)} × ${fmt(s.y)} × ${fmt(s.z)} mm` : 'Xưởng xác nhận'],
+                ['Công nghệ', getTech() ? getTech().name : 'FDM'],
+                ['Vật liệu', matName()],
+                ['Người nhận', recName + ' (' + recPhone + ')'],
+                ['Địa chỉ', recAddress]
+            ].map(([k,v]) => `<div class="sum-row"><span>${k}</span><b>${v}</b></div>`).join('');
+
+            $('confirmModal').classList.add('show');
+            toastOk('Gửi yêu cầu in 3D thành công!');
+        } else {
+            toastErr(result.message || 'Gửi yêu cầu thất bại.');
+            box.className = 'form-error show';
+            box.innerHTML = `<strong>Lỗi:</strong> ${result.message || 'Không thể gửi yêu cầu.'}`;
+            box.scrollIntoView({behavior:'smooth', block:'center'});
+        }
+    } catch(err){
+        console.error('Lỗi gửi đơn 3D:', err);
+        toastErr('Lỗi kết nối máy chủ khi gửi đơn 3D.');
+    } finally {
+        if(submitBtn){
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Tiếp tục đặt hàng';
+        }
+    }
 }
 
 function saveConfig(){

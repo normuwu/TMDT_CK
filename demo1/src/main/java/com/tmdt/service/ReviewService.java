@@ -1,9 +1,11 @@
 package com.tmdt.service;
 
 import com.tmdt.dao.ReviewDAO;
+import com.tmdt.model.ReviewFeedItem;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.List;
 import java.util.Optional;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -107,6 +109,15 @@ public class ReviewService {
      * Trang chi tiết sản phẩm dùng để quyết định có hiện form đánh giá hay không.
      * Server vẫn kiểm tra lại lần nữa khi nhận POST.
      */
+    /** Đánh giá công khai mới nhất cho trang /KhachHang/danh-gia.jsp. */
+    public List<ReviewFeedItem> feed(int limit) {
+        try {
+            return reviewDAO.findRecentVisible(limit);
+        } catch (SQLException e) {
+            throw new IllegalStateException("Không tải được danh sách đánh giá", e);
+        }
+    }
+
     public boolean canReviewProduct(int userId, int productId) {
         try (Connection conn = getConnection()) {
             return reviewDAO.hasCompletedPurchase(conn, userId, productId);

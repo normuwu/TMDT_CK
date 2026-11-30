@@ -300,7 +300,8 @@ public class OrderService {
      * - Thất bại / Khách hủy (paymentSuccess = false): đánh dấu FAILED, hủy đơn PENDING và hoàn kho.
      */
     public boolean processVnpayReturn(List<Integer> orderIds, boolean paymentSuccess,
-                                      String transactionNo, String responseCode) {
+                                      String transactionNo, String responseCode,
+                                      long amountVnd) {
         if (orderIds == null || orderIds.isEmpty()) return false;
 
         PaymentStatus paidStatus = resolveStatus("PAID", "COMPLETED", "SUCCESS");
@@ -309,12 +310,36 @@ public class OrderService {
         try (Connection conn = DBConnection.getConnection()) {
             conn.setAutoCommit(false);
             try {
+                // Đọc toàn bộ đơn trước, đối chiếu số tiền VNPay trả về (đã chia 100)
+                // với tổng tiền thật trong DB. Lệch -> không cập nhật gì.
+                List<Order> orders = new ArrayList<>();
+                BigDecimal expected = BigDecimal.ZERO.setScale(2);
                 for (Integer orderId : orderIds) {
                     if (orderId == null || orderId <= 0) continue;
                     Optional<Order> found = orderDAO.findById(conn, orderId, true);
                     if (found.isEmpty()) continue;
+                    orders.add(found.get());
+                    expected = expected.add(found.get().getTotalAmount() == null
+                            ? BigDecimal.ZERO : found.get().getTotalAmount());
+                }
+                if (orders.isEmpty()) {
+                    conn.rollback();
+                    return false;
+                }
+                if (amountVnd > 0 && expected.longValue() != amountVnd) {
+                    LOG.warn("VNPay amount mismatch: expected={} received={} orders={}",
+                            expected, amountVnd, orderIds);
+                    conn.rollback();
+                    return false;
+                }
 
-                    Order order = found.get();
+                for (Order order : orders) {
+                    int orderId = order.getOrderId();
+                    // Callback gửi lại / giao dịch đã xử lý -> bỏ qua, không cộng trừ tồn kho
+                    // hay ghi lịch sử lần hai.
+                    if (order.getPaymentStatus() == PaymentStatus.PAID) {
+                        continue;
+                    }
                     if (paymentSuccess) {
                         orderDAO.updatePaymentAfterVnpay(conn, orderId, paidStatus, transactionNo, true);
                         historyDAO.insert(conn, orderId, order.getStatus(), order.getStatus(),

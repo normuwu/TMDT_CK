@@ -250,6 +250,18 @@ public class AdminLiveDAO {
         return rows;
     }
 
+    /** Bật/tắt bán một sản phẩm (chỉ nhận ACTIVE hoặc HIDDEN do service kiểm tra). */
+    public boolean updateProductStatus(int productId, String status) throws SQLException {
+        final String sql = "UPDATE products SET status = ?, updated_at = CURRENT_TIMESTAMP "
+                + "WHERE product_id = ?";
+        try (Connection conn = getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, status);
+            ps.setInt(2, productId);
+            return ps.executeUpdate() == 1;
+        }
+    }
+
     private static String productWhere(String q, Long categoryId, String status,
                                        boolean lowOnly, List<Object> args) {
         StringBuilder where = new StringBuilder(" WHERE 1 = 1");

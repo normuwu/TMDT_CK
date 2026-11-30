@@ -52,7 +52,11 @@ public class RegisterServlet extends HttpServlet {
 
         if (outcome.success()) {
             HttpSession session = request.getSession(true);
-            FlashUtil.flashSuccess(session, AuthService.MSG_REGISTER_SUCCESS);
+            if (outcome.emailSent()) {
+                FlashUtil.flashSuccess(session, AuthService.MSG_REGISTER_SUCCESS);
+            } else {
+                FlashUtil.flashError(session, AuthService.MSG_REGISTER_EMAIL_FAILED);
+            }
             response.sendRedirect(request.getContextPath() + Views.LOGIN_URL);
             return;
         }
