@@ -95,10 +95,34 @@ public class AdminStatsDAO {
                     + "AND o.completed_at >= ? AND o.completed_at < ? "
                     + "AND (? = 0 OR o.shop_id = ?) "
                     + "GROUP BY s.shop_id, s.shop_name ORDER BY value DESC";
+        } else if (revenue) {
+            // Doanh thu theo danh mục = phần total_amount (sau giảm giá) của đơn được
+            // phân bổ theo tỷ trọng line_total của từng dòng. Phần chênh lệch làm tròn
+            // được dồn vào dòng cuối của mỗi đơn, nên tổng theo danh mục khớp đúng
+            // doanh thu đơn hàng (completedByDay / breakdown theo shop).
+            sql = "SELECT t.name AS name, SUM(t.allocated) AS value FROM ("
+                    + "SELECT x.name, x.order_id, "
+                    + "CASE WHEN x.rn = 1 "
+                    + "THEN x.order_total - SUM(x.base_amount) OVER (PARTITION BY x.order_id) "
+                    + "ELSE x.base_amount END AS allocated "
+                    + "FROM ("
+                    + "SELECT c.name, oi.order_id, o.total_amount AS order_total, "
+                    + "FLOOR(oi.line_total * o.total_amount / o.subtotal_amount) AS base_amount, "
+                    + "ROW_NUMBER() OVER (PARTITION BY oi.order_id "
+                    + "ORDER BY oi.order_item_id DESC) AS rn "
+                    + "FROM order_items oi "
+                    + "JOIN orders o ON o.order_id = oi.order_id "
+                    + "JOIN products p ON p.product_id = oi.product_id "
+                    + "JOIN categories c ON c.category_id = p.category_id "
+                    + "WHERE o.order_status = 'COMPLETED' "
+                    + "AND o.completed_at >= ? AND o.completed_at < ? "
+                    + "AND (? = 0 OR o.shop_id = ?) "
+                    + "AND o.subtotal_amount > 0"
+                    + ") x"
+                    + ") t GROUP BY t.name ORDER BY value DESC";
         } else {
-            sql = "SELECT c.name AS name, "
-                    + (revenue ? "COALESCE(SUM(oi.line_total), 0)" : "COUNT(DISTINCT o.order_id)")
-                    + " AS value FROM order_items oi "
+            sql = "SELECT c.name AS name, COUNT(DISTINCT o.order_id) AS value "
+                    + "FROM order_items oi "
                     + "JOIN orders o ON o.order_id = oi.order_id "
                     + "JOIN products p ON p.product_id = oi.product_id "
                     + "JOIN categories c ON c.category_id = p.category_id "
@@ -129,7 +153,9 @@ public class AdminStatsDAO {
      * Mã xưởng (shops.shop_id) của người dùng. Trả về -1 nếu người dùng chưa có xưởng.
      */
     public int findShopIdByUser(int userId) throws SQLException {
-        final String sql = "SELECT shop_id FROM shops WHERE user_id = ? AND status = 'ACTIVE' LIMIT 1";
+        // Cùng quy tắc với SupplierShopDAO / OrderDAO: chọn shop_id nhỏ nhất khi có nhiều shop ACTIVE.
+        final String sql = "SELECT shop_id FROM shops WHERE user_id = ? AND status = 'ACTIVE' "
+                + "ORDER BY shop_id LIMIT 1";
         try (Connection conn = getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, userId);

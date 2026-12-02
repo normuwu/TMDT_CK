@@ -28,11 +28,14 @@ import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -169,6 +172,7 @@ public class OrderService {
 
                 // Kiểm tra lại mã khuyến mãi NGAY TRONG transaction, trên dòng promotions đã khóa.
                 Promotion promotion = null;
+                Integer promotionUsageId = null;
                 BigDecimal totalDiscount = BigDecimal.ZERO.setScale(2);
                 if (promotionCode != null && !promotionCode.isBlank()) {
                     PromotionService.Preview preview =
@@ -195,6 +199,11 @@ public class OrderService {
                         return rollback(conn, new PlaceOutcome(PlaceStatus.PROMOTION_INVALID, Map.of(),
                                 "Mã khuyến mãi đã hết lượt sử dụng.", List.of()));
                     }
+
+                    // Một bản ghi lượt dùng cho toàn bộ lần đặt hàng (có thể tách nhiều đơn
+                    // theo xưởng), để khi hủy chỉ hoàn đúng một lượt.
+                    promotionUsageId = promotionDAO.insertUsage(conn,
+                            promotion.getPromotionId(), userId, nextCode(), totalDiscount);
                 }
 
                 BigDecimal allocatedDiscount = BigDecimal.ZERO.setScale(2);
@@ -223,6 +232,7 @@ public class OrderService {
                     order.setShopId(shopIdBySupplier.get(entry.getKey()));
                     order.setShopName(lines.get(0).product().getSupplierName());
                     order.setPromotionId(promotion == null ? null : promotion.getPromotionId());
+                    order.setPromotionUsageId(promotionUsageId);
                     order.setRecipientName(name);
                     order.setRecipientPhone(normPhone);
                     order.setShippingAddress(shipAddress);
@@ -261,7 +271,7 @@ public class OrderService {
                     orderDAO.insertPayment(conn, order.getOrderId(), method,
                             order.getTotalAmount(), PaymentStatus.PENDING);
 
-                    String initNote = (method == PaymentMethod.BANK_TRANSFER)
+                    String initNote = (method == PaymentMethod.ONLINE)
                             ? "Đơn hàng được tạo (Chờ thanh toán qua VNPay)"
                             : "Đơn hàng được tạo";
                     historyDAO.insert(conn, order.getOrderId(), null, OrderStatus.PENDING,
@@ -296,69 +306,124 @@ public class OrderService {
 
     /**
      * Cập nhật kết quả thanh toán VNPay cho các đơn vừa đặt.
-     * - Thành công (paymentSuccess = true): đánh dấu PAID + lưu mã giao dịch VNPay.
-     * - Thất bại / Khách hủy (paymentSuccess = false): đánh dấu FAILED, hủy đơn PENDING và hoàn kho.
+     *
+     * Chỉ đánh dấu PAID khi: chữ ký đã được VnpayReturnServlet xác thực, mọi orderId
+     * đều tồn tại, không trùng, đều là đơn ONLINE đang chờ thanh toán, tổng tiền trả
+     * về khớp chính xác tổng total_amount trong DB và không có đơn nào đã bị hủy.
+     * Callback lặp lại được xử lý idempotent (không trừ kho/cộng lượt lần hai).
      */
     public boolean processVnpayReturn(List<Integer> orderIds, boolean paymentSuccess,
                                       String transactionNo, String responseCode,
                                       long amountVnd) {
-        if (orderIds == null || orderIds.isEmpty()) return false;
-
-        PaymentStatus paidStatus = resolveStatus("PAID", "COMPLETED", "SUCCESS");
-        PaymentStatus failedStatus = resolveStatus("FAILED", "CANCELLED", "PENDING");
+        if (orderIds == null || orderIds.isEmpty() || amountVnd <= 0) {
+            return false;
+        }
+        if (paymentSuccess && (transactionNo == null || transactionNo.isBlank())) {
+            return false;
+        }
+        Set<Integer> uniqueIds = new LinkedHashSet<>(orderIds);
+        if (uniqueIds.size() != orderIds.size()) {
+            LOG.warn("VNPay callback chứa orderId trùng: {}", orderIds);
+            return false;
+        }
 
         try (Connection conn = DBConnection.getConnection()) {
             conn.setAutoCommit(false);
             try {
-                // Đọc toàn bộ đơn trước, đối chiếu số tiền VNPay trả về (đã chia 100)
-                // với tổng tiền thật trong DB. Lệch -> không cập nhật gì.
+                List<Integer> sortedIds = new ArrayList<>(uniqueIds);
+                Collections.sort(sortedIds);
+
                 List<Order> orders = new ArrayList<>();
                 BigDecimal expected = BigDecimal.ZERO.setScale(2);
-                for (Integer orderId : orderIds) {
-                    if (orderId == null || orderId <= 0) continue;
+                int alreadyPaid = 0;
+                int alreadyCancelled = 0;
+
+                for (Integer orderId : sortedIds) {
+                    if (orderId == null || orderId <= 0) {
+                        conn.rollback();
+                        return false;
+                    }
                     Optional<Order> found = orderDAO.findById(conn, orderId, true);
-                    if (found.isEmpty()) continue;
-                    orders.add(found.get());
-                    expected = expected.add(found.get().getTotalAmount() == null
-                            ? BigDecimal.ZERO : found.get().getTotalAmount());
+                    if (found.isEmpty()) {
+                        LOG.warn("VNPay callback tham chiếu đơn không tồn tại: {}", orderId);
+                        conn.rollback();
+                        return false;
+                    }
+                    Order order = found.get();
+                    if (order.getPaymentMethod() != PaymentMethod.ONLINE) {
+                        LOG.warn("Đơn {} không phải thanh toán ONLINE, bỏ qua callback VNPay", orderId);
+                        conn.rollback();
+                        return false;
+                    }
+                    if (order.getTotalAmount() == null || order.getTotalAmount().signum() <= 0) {
+                        conn.rollback();
+                        return false;
+                    }
+                    if (order.getStatus() == OrderStatus.CANCELLED) {
+                        // Đơn đã hủy không được chuyển PAID; callback thất bại lặp lại thì
+                        // coi như đã xử lý trước đó.
+                        if (paymentSuccess || order.getPaymentStatus() == PaymentStatus.PAID) {
+                            conn.rollback();
+                            return false;
+                        }
+                        alreadyCancelled++;
+                    }
+                    if (order.getPaymentStatus() == PaymentStatus.PAID) {
+                        alreadyPaid++;
+                    }
+                    orders.add(order);
+                    expected = expected.add(order.getTotalAmount());
                 }
-                if (orders.isEmpty()) {
-                    conn.rollback();
-                    return false;
-                }
-                if (amountVnd > 0 && expected.longValue() != amountVnd) {
+
+                if (expected.signum() <= 0
+                        || expected.compareTo(BigDecimal.valueOf(amountVnd)) != 0) {
                     LOG.warn("VNPay amount mismatch: expected={} received={} orders={}",
                             expected, amountVnd, orderIds);
                     conn.rollback();
                     return false;
                 }
 
-                for (Order order : orders) {
-                    int orderId = order.getOrderId();
-                    // Callback gửi lại / giao dịch đã xử lý -> bỏ qua, không cộng trừ tồn kho
-                    // hay ghi lịch sử lần hai.
-                    if (order.getPaymentStatus() == PaymentStatus.PAID) {
-                        continue;
+                if (paymentSuccess) {
+                    // Callback lặp lại sau khi đã ghi nhận PAID: không cập nhật lần hai.
+                    if (alreadyPaid == orders.size()) {
+                        conn.rollback();
+                        return true;
                     }
-                    if (paymentSuccess) {
-                        orderDAO.updatePaymentAfterVnpay(conn, orderId, paidStatus, transactionNo, true);
-                        historyDAO.insert(conn, orderId, order.getStatus(), order.getStatus(),
-                                order.getUserId(),
+                    if (alreadyPaid > 0 || alreadyCancelled > 0) {
+                        conn.rollback();
+                        return false;
+                    }
+                    for (Order order : orders) {
+                        orderDAO.updatePaymentAfterVnpay(conn, order.getOrderId(),
+                                PaymentStatus.PAID, transactionNo, true);
+                        historyDAO.insert(conn, order.getOrderId(), order.getStatus(),
+                                order.getStatus(), order.getUserId(),
                                 "Đã thanh toán trực tuyến qua VNPay (Mã GD: "
                                         + (transactionNo == null ? "N/A" : transactionNo) + ")");
-                    } else {
-                        orderDAO.updatePaymentAfterVnpay(conn, orderId, failedStatus, transactionNo, false);
-                        if (order.getStatus() == OrderStatus.PENDING) {
-                            String reason = "Thanh toán VNPay không thành công hoặc bị hủy (Mã: "
-                                    + (responseCode == null ? "N/A" : responseCode) + ")";
-                            if (orderDAO.updateStatus(conn, orderId, OrderStatus.PENDING,
-                                    OrderStatus.CANCELLED, reason)) {
-                                for (OrderItem item : orderItemDAO.findByOrderId(conn, orderId)) {
-                                    productDAO.restoreStock(conn, item.getProductId(), item.getQuantity());
-                                }
-                                historyDAO.insert(conn, orderId, OrderStatus.PENDING,
-                                        OrderStatus.CANCELLED, order.getUserId(), reason);
+                    }
+                } else {
+                    if (alreadyPaid > 0) {
+                        // Không hạ một đơn đã PAID xuống FAILED bằng callback thất bại.
+                        conn.rollback();
+                        return false;
+                    }
+                    for (Order order : orders) {
+                        int orderId = order.getOrderId();
+                        orderDAO.updatePaymentAfterVnpay(conn, orderId, PaymentStatus.FAILED,
+                                transactionNo, false);
+                        if (order.getStatus() != OrderStatus.PENDING) {
+                            continue;
+                        }
+                        String reason = "Thanh toán VNPay không thành công hoặc bị hủy (Mã: "
+                                + (responseCode == null ? "N/A" : responseCode) + ")";
+                        if (orderDAO.updateStatus(conn, orderId, OrderStatus.PENDING,
+                                OrderStatus.CANCELLED, reason)) {
+                            for (OrderItem item : orderItemDAO.findByOrderId(conn, orderId)) {
+                                productDAO.restoreStock(conn, item.getProductId(), item.getQuantity());
                             }
+                            historyDAO.insert(conn, orderId, OrderStatus.PENDING,
+                                    OrderStatus.CANCELLED, order.getUserId(), reason);
+                            releasePromotionUsage(conn, order);
                         }
                     }
                 }
@@ -374,16 +439,61 @@ public class OrderService {
         }
     }
 
-    private static PaymentStatus resolveStatus(String... preferredNames) {
-        for (String preferred : preferredNames) {
-            for (PaymentStatus ps : PaymentStatus.values()) {
-                if (ps.name().equalsIgnoreCase(preferred)
-                        || ps.getCode().equalsIgnoreCase(preferred)) {
-                    return ps;
+    /**
+     * Hủy các đơn ONLINE còn PENDING thanh toán quá hạn (mặc định 15 phút, khớp
+     * vnp_ExpireDate) và hoàn tồn kho trong cùng transaction. Chạy bởi
+     * OrderExpiryScheduler — không tạo thread ngoài vòng đời servlet.
+     *
+     * @return số đơn đã hủy
+     */
+    public int expireUnpaidOnlineOrders(int minutes) {
+        int expireMinutes = minutes <= 0 ? 15 : minutes;
+        int expired = 0;
+        try (Connection conn = DBConnection.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                List<Integer> ids = orderDAO.findExpiredUnpaidOnlineIds(conn, expireMinutes, 200);
+                for (Integer orderId : ids) {
+                    Optional<Order> found = orderDAO.findById(conn, orderId, true);
+                    if (found.isEmpty()) continue;
+                    Order order = found.get();
+                    if (order.getStatus() != OrderStatus.PENDING
+                            || order.getPaymentMethod() != PaymentMethod.ONLINE
+                            || order.getPaymentStatus() != PaymentStatus.PENDING) {
+                        continue;
+                    }
+                    String reason = "Hết hạn thanh toán trực tuyến sau " + expireMinutes + " phút";
+                    if (!orderDAO.updateStatus(conn, orderId, OrderStatus.PENDING,
+                            OrderStatus.CANCELLED, reason)) {
+                        continue;
+                    }
+                    orderDAO.updatePaymentAfterVnpay(conn, orderId, PaymentStatus.FAILED, null, false);
+                    for (OrderItem item : orderItemDAO.findByOrderId(conn, orderId)) {
+                        productDAO.restoreStock(conn, item.getProductId(), item.getQuantity());
+                    }
+                    historyDAO.insert(conn, orderId, OrderStatus.PENDING, OrderStatus.CANCELLED,
+                            null, reason);
+                    releasePromotionUsage(conn, order);
+                    expired++;
                 }
+                conn.commit();
+            } catch (SQLException e) {
+                conn.rollback();
+                throw e;
             }
+        } catch (SQLException e) {
+            LOG.error("Lỗi hủy đơn ONLINE quá hạn thanh toán", e);
         }
-        return PaymentStatus.PENDING;
+        if (expired > 0) {
+            LOG.info("Đã hủy {} đơn ONLINE quá hạn thanh toán và hoàn kho", expired);
+        }
+        return expired;
+    }
+
+    /** Hoàn lượt khuyến mãi khi mọi đơn của lần áp dụng mã đều đã hủy (idempotent). */
+    private void releasePromotionUsage(Connection conn, Order order) throws SQLException {
+        if (order.getPromotionUsageId() == null) return;
+        promotionDAO.releaseUsageIfNoActiveOrders(conn, order.getPromotionUsageId());
     }
 
     // ---------------------------------------------------------------------

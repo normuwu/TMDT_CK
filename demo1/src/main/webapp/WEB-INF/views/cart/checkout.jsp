@@ -133,7 +133,7 @@
                                 <span class="pm-body">
                                     <strong>
                                         <c:choose>
-                                            <c:when test="${pm.code == 'BANK_TRANSFER'}">Thanh toán trực tuyến (VNPay)</c:when>
+                                            <c:when test="${pm.code == 'ONLINE'}">Thanh toán trực tuyến (VNPay)</c:when>
                                             <c:otherwise><c:out value="${pm.label}"/></c:otherwise>
                                         </c:choose>
                                     </strong>
@@ -144,7 +144,7 @@
                                         </c:choose>
                                     </span>
                                 </span>
-                                <c:if test="${pm.code == 'BANK_TRANSFER'}">
+                                <c:if test="${pm.code == 'ONLINE'}">
                                     <span class="pm-tag" style="background:#e0f2fe;color:#0369a1;">VNPay Sandbox</span>
                                 </c:if>
                             </label>

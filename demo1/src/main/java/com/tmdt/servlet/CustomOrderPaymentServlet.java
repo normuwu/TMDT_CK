@@ -108,17 +108,22 @@ public class CustomOrderPaymentServlet extends HttpServlet {
             String txnRef = "3D_" + orderId + "_" + System.currentTimeMillis();
             String orderInfo = "Thanh toan don in 3D " + order.getOrderCode();
 
-            // Sinh URL chuyển sang cổng VNPay Sandbox
-            String paymentUrl = VnPayConfig.buildPaymentUrl(request, txnRef, quotePrice, orderInfo);
-            // Sửa vnp_ReturnUrl để trả về servlet /KhachHang/vnpay-3d-return
+            // URL trả về riêng của đơn in 3D — phải nằm trong chuỗi ký, không sửa
+            // tham số sau khi đã tạo chữ ký (nếu sửa, VNPay sẽ báo sai chữ ký).
             String customReturnUrl = request.getScheme() + "://" + request.getServerName()
                     + ((request.getServerPort() == 80 || request.getServerPort() == 443) ? "" : ":" + request.getServerPort())
                     + request.getContextPath() + "/KhachHang/vnpay-3d-return";
-            // Thay thế tham số return url trong chuỗi thanh toán
-            paymentUrl = paymentUrl.replaceAll("vnp_ReturnUrl=[^&]+",
-                    "vnp_ReturnUrl=" + java.net.URLEncoder.encode(customReturnUrl, java.nio.charset.StandardCharsets.US_ASCII));
 
-            response.sendRedirect(paymentUrl);
+            try {
+                String paymentUrl = VnPayConfig.buildPaymentUrl(
+                        request, txnRef, quotePrice, orderInfo, customReturnUrl);
+                response.sendRedirect(paymentUrl);
+            } catch (IllegalStateException | IllegalArgumentException e) {
+                FlashUtil.flashError(request.getSession(true), e.getMessage()
+                        + " Vui lòng chọn COD hoặc thử lại sau.");
+                response.sendRedirect(request.getContextPath()
+                        + "/KhachHang/chi-tiet-don-hang-3d?id=" + orderId);
+            }
 
         } else {
             FlashUtil.flashError(request.getSession(true), "Phương thức thanh toán không được hỗ trợ.");
@@ -131,6 +136,13 @@ public class CustomOrderPaymentServlet extends HttpServlet {
             throws IOException {
         // Nhận kết quả redirect từ cổng VNPay Sandbox
         HttpSession session = request.getSession(true);
+
+        if (!VnPayConfig.isConfigured()) {
+            FlashUtil.flashError(session,
+                    "Cổng thanh toán VNPay chưa được cấu hình. Vui lòng liên hệ quản trị viên.");
+            response.sendRedirect(request.getContextPath() + "/KhachHang/don-hang-3d");
+            return;
+        }
 
         if (!VnPayConfig.verifyReturn(request)) {
             FlashUtil.flashError(session, "Chữ ký giao dịch VNPay không hợp lệ.");
@@ -151,7 +163,8 @@ public class CustomOrderPaymentServlet extends HttpServlet {
         }
 
         boolean isSuccess = "00".equals(responseCode)
-                && (transactionStatus == null || "00".equals(transactionStatus));
+                && "00".equals(transactionStatus)
+                && transactionNo != null && !transactionNo.isBlank();
 
         if (isSuccess) {
             orderService.markPaid(orderId);

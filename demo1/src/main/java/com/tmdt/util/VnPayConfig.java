@@ -7,6 +7,9 @@ import javax.crypto.spec.SecretKeySpec;
 import java.io.InputStream;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -20,41 +23,58 @@ import java.util.Map;
 import java.util.Properties;
 
 /**
- * Cấu hình và tiện ích ký số HMAC-SHA512 cho cổng thanh toán VNPay Sandbox (v2.1.0).
- * Có thể cấu hình qua file src/main/resources/vnpay.properties hoặc sửa trực tiếp hằng số DEFAULT_*.
+ * Cấu hình và tiện ích ký số HMAC-SHA512 cho cổng thanh toán VNPay (v2.1.0).
+ *
+ * KHÔNG có khóa bí mật nào trong source. Thứ tự ưu tiên cấu hình:
+ *   1. Environment variables: VNP_TMN_CODE, VNP_HASH_SECRET, VNP_PAY_URL
+ *   2. System properties    : vnp.tmnCode, vnp.hashSecret, vnp.payUrl
+ *   3. File ngoài source     : đường dẫn trong VNP_CONFIG_FILE / -Dvnp.configFile
+ *   4. File trên classpath   : vnpay.properties (không commit — xem .gitignore)
+ *
+ * Thiếu TMN Code hoặc Hash Secret thì isConfigured() = false và
+ * buildPaymentUrl ném IllegalStateException với thông báo cấu hình rõ ràng.
+ * Không log giá trị khóa.
  */
 public final class VnPayConfig {
 
-    public static final String VNP_PAY_URL = "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html";
+    /** URL sandbox công khai, chỉ dùng khi không cấu hình vnp.payUrl. */
+    private static final String DEFAULT_PAY_URL =
+            "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html";
+
     public static final String VNP_VERSION = "2.1.0";
     public static final String VNP_COMMAND = "pay";
     public static final String VNP_ORDER_TYPE = "other";
 
-    // Thay bằng mã TMN_CODE và HASH_SECRET từ email đăng ký VNPay Sandbox của bạn
-    private static final String DEFAULT_TMN_CODE = "CGXZLS0Z";
-    private static final String DEFAULT_HASH_SECRET = "XNBCJFAKAZQSGTARRLGCHVZWCIOIGSHN";
-
     private static final String TMN_CODE;
     private static final String HASH_SECRET;
+    private static final String PAY_URL;
 
     private static final DateTimeFormatter VNP_TIME_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
     private static final ZoneId VN_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
     static {
-        Properties props = new Properties();
-        try (InputStream in = VnPayConfig.class.getClassLoader().getResourceAsStream("vnpay.properties")) {
-            if (in != null) {
-                props.load(in);
-            }
-        } catch (Exception ignored) {
-        }
-        TMN_CODE = props.getProperty("vnp.tmnCode",
-                System.getProperty("vnp.tmnCode", DEFAULT_TMN_CODE)).trim();
-        HASH_SECRET = props.getProperty("vnp.hashSecret",
-                System.getProperty("vnp.hashSecret", DEFAULT_HASH_SECRET)).trim();
+        Properties props = loadProperties();
+        TMN_CODE = firstNonBlank(
+                System.getenv("VNP_TMN_CODE"),
+                System.getProperty("vnp.tmnCode"),
+                props.getProperty("vnp.tmnCode"));
+        HASH_SECRET = firstNonBlank(
+                System.getenv("VNP_HASH_SECRET"),
+                System.getProperty("vnp.hashSecret"),
+                props.getProperty("vnp.hashSecret"));
+        PAY_URL = firstNonBlank(
+                System.getenv("VNP_PAY_URL"),
+                System.getProperty("vnp.payUrl"),
+                props.getProperty("vnp.payUrl"),
+                DEFAULT_PAY_URL);
     }
 
     private VnPayConfig() {
+    }
+
+    /** Đã có đủ TMN Code + Hash Secret để ký giao dịch hay chưa. */
+    public static boolean isConfigured() {
+        return TMN_CODE != null && HASH_SECRET != null;
     }
 
     /**
@@ -64,20 +84,35 @@ public final class VnPayConfig {
      * @param txnRef    Mã tham chiếu giao dịch duy nhất (chứa danh sách orderId)
      * @param amountVnd Số tiền thanh toán (VNĐ) — VNPay quy định nhân 100
      * @param orderInfo Nội dung thanh toán (không dấu)
+     * @throws IllegalStateException khi chưa cấu hình TMN Code / Hash Secret
+     * @throws IllegalArgumentException khi số tiền không dương
      */
     public static String buildPaymentUrl(HttpServletRequest request, String txnRef,
                                          long amountVnd, String orderInfo) {
+        requireUsable(amountVnd);
+        return buildPaymentUrl(request, txnRef, amountVnd, orderInfo, buildReturnUrl(request));
+    }
+
+    /**
+     * Như trên nhưng cho phép chỉ định returnUrl (ví dụ đơn in 3D dùng servlet riêng).
+     * ReturnUrl phải được đưa vào chuỗi ký TRƯỚC khi băm — không sửa URL sau khi ký.
+     */
+    public static String buildPaymentUrl(HttpServletRequest request, String txnRef,
+                                         long amountVnd, String orderInfo, String returnUrl) {
+        requireUsable(amountVnd);
+
         Map<String, String> vnpParams = new HashMap<>();
         vnpParams.put("vnp_Version", VNP_VERSION);
         vnpParams.put("vnp_Command", VNP_COMMAND);
         vnpParams.put("vnp_TmnCode", TMN_CODE);
-        vnpParams.put("vnp_Amount", String.valueOf(Math.max(0L, amountVnd) * 100L));
+        vnpParams.put("vnp_Amount", String.valueOf(amountVnd * 100L));
         vnpParams.put("vnp_CurrCode", "VND");
         vnpParams.put("vnp_TxnRef", txnRef);
         vnpParams.put("vnp_OrderInfo", orderInfo);
         vnpParams.put("vnp_OrderType", VNP_ORDER_TYPE);
         vnpParams.put("vnp_Locale", "vn");
-        vnpParams.put("vnp_ReturnUrl", buildReturnUrl(request));
+        vnpParams.put("vnp_ReturnUrl",
+                (returnUrl == null || returnUrl.isBlank()) ? buildReturnUrl(request) : returnUrl);
         vnpParams.put("vnp_IpAddr", getClientIp(request));
 
         LocalDateTime now = LocalDateTime.now(VN_ZONE);
@@ -110,15 +145,23 @@ public final class VnPayConfig {
 
         String vnpSecureHash = hmacSHA512(HASH_SECRET, hashData.toString());
         query.append("&vnp_SecureHash=").append(vnpSecureHash);
-        return VNP_PAY_URL + "?" + query;
+        return PAY_URL + "?" + query;
     }
 
     /**
      * Kiểm tra tính toàn vẹn chữ ký vnp_SecureHash khi VNPay redirect về.
+     * So sánh bằng MessageDigest.isEqual (constant-time), không dùng equals chuỗi.
      */
     public static boolean verifyReturn(HttpServletRequest request) {
+        if (!isConfigured()) {
+            return false;
+        }
         String receivedHash = request.getParameter("vnp_SecureHash");
         if (receivedHash == null || receivedHash.isBlank()) {
+            return false;
+        }
+        String normalizedHash = receivedHash.trim().toLowerCase();
+        if (normalizedHash.length() != 128 || !normalizedHash.matches("[0-9a-f]{128}")) {
             return false;
         }
 
@@ -153,7 +196,21 @@ public final class VnPayConfig {
         }
 
         String calculatedHash = hmacSHA512(HASH_SECRET, hashData.toString());
-        return calculatedHash.equalsIgnoreCase(receivedHash.trim());
+        return MessageDigest.isEqual(
+                calculatedHash.getBytes(StandardCharsets.US_ASCII),
+                normalizedHash.getBytes(StandardCharsets.US_ASCII));
+    }
+
+    /** Chặn sớm khi thiếu cấu hình hoặc số tiền không hợp lệ (trước khi dựng URL). */
+    private static void requireUsable(long amountVnd) {
+        if (!isConfigured()) {
+            throw new IllegalStateException(
+                    "Cổng thanh toán VNPay chưa được cấu hình (thiếu VNP_TMN_CODE hoặc "
+                            + "VNP_HASH_SECRET). Vui lòng liên hệ quản trị viên.");
+        }
+        if (amountVnd <= 0) {
+            throw new IllegalArgumentException("Số tiền thanh toán VNPay phải lớn hơn 0.");
+        }
     }
 
     public static String hmacSHA512(String key, String data) {
@@ -171,6 +228,48 @@ public final class VnPayConfig {
         } catch (Exception e) {
             return "";
         }
+    }
+
+    private static Properties loadProperties() {
+        Properties props = new Properties();
+
+        String external = firstNonBlank(
+                System.getenv("VNP_CONFIG_FILE"),
+                System.getProperty("vnp.configFile"));
+        if (external != null) {
+            Path path = Path.of(external);
+            if (Files.isReadable(path)) {
+                try (InputStream in = Files.newInputStream(path)) {
+                    props.load(in);
+                } catch (Exception e) {
+                    throw new IllegalStateException(
+                            "Không đọc được file cấu hình VNPay: " + path, e);
+                }
+            }
+        }
+
+        try (InputStream in = VnPayConfig.class.getClassLoader()
+                .getResourceAsStream("vnpay.properties")) {
+            if (in != null) {
+                Properties classpathProps = new Properties();
+                classpathProps.load(in);
+                for (String name : classpathProps.stringPropertyNames()) {
+                    props.putIfAbsent(name, classpathProps.getProperty(name));
+                }
+            }
+        } catch (Exception e) {
+            throw new IllegalStateException("Không đọc được vnpay.properties trên classpath", e);
+        }
+        return props;
+    }
+
+    private static String firstNonBlank(String... values) {
+        for (String value : values) {
+            if (value != null && !value.isBlank()) {
+                return value.trim();
+            }
+        }
+        return null;
     }
 
     private static String buildReturnUrl(HttpServletRequest request) {

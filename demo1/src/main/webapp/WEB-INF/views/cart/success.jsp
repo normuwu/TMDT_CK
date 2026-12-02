@@ -44,8 +44,8 @@
                 <span class="lbl">Phương thức thanh toán</span>
                 <span class="val">
                     <c:choose>
-                        <c:when test="${first.paymentMethod.code == 'BANK_TRANSFER'}">Chuyển khoản ngân hàng</c:when>
-                        <c:otherwise>Thanh toán khi nhận hàng (COD)</c:otherwise>
+                        <c:when test="${first.paymentMethod.code == 'ONLINE'}">Thanh toán trực tuyến (VNPay)</c:when>
+                        <c:otherwise><c:out value="${first.paymentMethodLabel}"/></c:otherwise>
                     </c:choose>
                 </span>
             </div>

@@ -32,6 +32,7 @@ public class OrderDAO {
     private static final String SELECT_ORDER =
             "SELECT o.order_id, o.order_code, o.user_id, u.full_name AS customer_name, "
                     + "o.shop_id, sh.shop_name, sh.user_id AS shop_owner_user_id, o.promotion_id, "
+                    + "o.promotion_usage_id, "
                     + "o.recipient_name, o.recipient_phone, o.shipping_address, o.note, "
                     + "o.subtotal_amount, o.shipping_fee, o.discount_amount, o.total_amount, "
                     + "o.order_status, o.cancel_reason, o.created_at, "
@@ -89,36 +90,6 @@ public class OrderDAO {
                 return rs.next() ? Optional.of(mapRow(rs)) : Optional.empty();
             }
         }
-    }
-
-    /** Danh sách đơn cho Admin (shopOwnerUserId = null) hoặc Seller (chỉ đơn của shop mình). */
-    public List<Order> findForManagement(Integer shopOwnerUserId, OrderStatus statusFilter)
-            throws SQLException {
-        StringBuilder sql = new StringBuilder(SELECT_ORDER).append("WHERE 1 = 1 ");
-        List<Object> params = new ArrayList<>();
-        if (shopOwnerUserId != null) {
-            sql.append("AND sh.user_id = ? ");
-            params.add(shopOwnerUserId);
-        }
-        if (statusFilter != null) {
-            sql.append("AND o.order_status = ? ");
-            params.add(statusFilter.getCode());
-        }
-        sql.append("ORDER BY o.created_at DESC, o.order_id DESC LIMIT 200");
-
-        List<Order> orders = new ArrayList<>();
-        try (Connection conn = getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql.toString())) {
-            for (int i = 0; i < params.size(); i++) {
-                ps.setObject(i + 1, params.get(i));
-            }
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    orders.add(mapRow(rs));
-                }
-            }
-        }
-        return orders;
     }
 
     /** Số đơn của một xưởng (shopOwnerUserId = null: toàn sàn) theo từng trạng thái. */
@@ -271,9 +242,12 @@ public class OrderDAO {
      * nên mỗi supplier phải có một dòng shops (seed bằng database/order_flow.sql).
      */
     public Optional<Integer> findShopIdBySupplier(Connection conn, int supplierId) throws SQLException {
+        // Một tài khoản có thể có nhiều shop ACTIVE: dùng shop_id nhỏ nhất, đúng quy
+        // tắc mà SupplierShopDAO dùng để hiển thị gian hàng (MIN(sh.shop_id)).
         final String sql = "SELECT sh.shop_id FROM supplier_profiles sp "
                 + "JOIN shops sh ON sh.user_id = sp.user_id "
-                + "WHERE sp.supplier_id = ? AND sh.status = 'ACTIVE'";
+                + "WHERE sp.supplier_id = ? AND sh.status = 'ACTIVE' "
+                + "ORDER BY sh.shop_id LIMIT 1";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, supplierId);
             try (ResultSet rs = ps.executeQuery()) {
@@ -285,10 +259,11 @@ public class OrderDAO {
     /** Insert đơn và gán order_id sinh ra vào chính đối tượng order. */
     public void insert(Connection conn, Order order) throws SQLException {
         final String sql = "INSERT INTO orders "
-                + "(order_code, user_id, shop_id, promotion_id, recipient_name, recipient_phone, "
-                + "shipping_address, note, subtotal_amount, shipping_fee, discount_amount, total_amount, "
-                + "commission_rate, commission_amount, seller_net_amount, order_status, created_at) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                + "(order_code, user_id, shop_id, promotion_id, promotion_usage_id, "
+                + "recipient_name, recipient_phone, shipping_address, note, subtotal_amount, "
+                + "shipping_fee, discount_amount, total_amount, commission_rate, commission_amount, "
+                + "seller_net_amount, order_status, created_at) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, order.getOrderCode());
             ps.setInt(2, order.getUserId());
@@ -298,30 +273,35 @@ public class OrderDAO {
             } else {
                 ps.setInt(4, order.getPromotionId());
             }
-            ps.setString(5, order.getRecipientName());
-            ps.setString(6, order.getRecipientPhone());
-            ps.setString(7, order.getShippingAddress());
-            if (order.getNote() == null || order.getNote().isBlank()) {
-                ps.setNull(8, Types.VARCHAR);
+            if (order.getPromotionUsageId() == null) {
+                ps.setNull(5, Types.BIGINT);
             } else {
-                ps.setString(8, order.getNote());
+                ps.setLong(5, order.getPromotionUsageId());
             }
-            ps.setBigDecimal(9, order.getSubtotalAmount());
-            ps.setBigDecimal(10, order.getShippingFee());
-            ps.setBigDecimal(11, order.getDiscountAmount());
-            ps.setBigDecimal(12, order.getTotalAmount());
+            ps.setString(6, order.getRecipientName());
+            ps.setString(7, order.getRecipientPhone());
+            ps.setString(8, order.getShippingAddress());
+            if (order.getNote() == null || order.getNote().isBlank()) {
+                ps.setNull(9, Types.VARCHAR);
+            } else {
+                ps.setString(9, order.getNote());
+            }
+            ps.setBigDecimal(10, order.getSubtotalAmount());
+            ps.setBigDecimal(11, order.getShippingFee());
+            ps.setBigDecimal(12, order.getDiscountAmount());
+            ps.setBigDecimal(13, order.getTotalAmount());
 
             // Hoa hồng nền tảng mặc định 10% (đúng DEFAULT của cột commission_rate).
             BigDecimal commissionRate = new BigDecimal("10.00");
             BigDecimal commission = order.getTotalAmount()
                     .multiply(commissionRate)
                     .divide(new BigDecimal("100"), 2, java.math.RoundingMode.HALF_UP);
-            ps.setBigDecimal(13, commissionRate);
-            ps.setBigDecimal(14, commission);
-            ps.setBigDecimal(15, order.getTotalAmount().subtract(commission));
+            ps.setBigDecimal(14, commissionRate);
+            ps.setBigDecimal(15, commission);
+            ps.setBigDecimal(16, order.getTotalAmount().subtract(commission));
 
-            ps.setString(16, order.getStatus().getCode());
-            ps.setTimestamp(17, Timestamp.valueOf(
+            ps.setString(17, order.getStatus().getCode());
+            ps.setTimestamp(18, Timestamp.valueOf(
                     order.getCreatedAt() == null ? java.time.LocalDateTime.now() : order.getCreatedAt()));
             ps.executeUpdate();
 
@@ -333,7 +313,7 @@ public class OrderDAO {
         }
     }
 
-    /** Ghi bản ghi thanh toán ban đầu (COD / BANK_TRANSFER → PENDING: chưa thanh toán). */
+    /** Ghi bản ghi thanh toán ban đầu (COD / ONLINE → PENDING: chưa thanh toán). */
     public void insertPayment(Connection conn, int orderId, PaymentMethod method,
                               BigDecimal amount, PaymentStatus status) throws SQLException {
         final String sql = "INSERT INTO payments "
@@ -368,6 +348,48 @@ public class OrderDAO {
         }
     }
 
+    /**
+     * Cập nhật trạng thái thanh toán cho đơn COD (ví dụ: đã thu tiền khi giao hàng).
+     * Dùng trong transaction của OrderStatusService.
+     */
+    public void updatePaymentStatus(Connection conn, int orderId, PaymentStatus status,
+                                    boolean markPaidTime) throws SQLException {
+        final String sql = "UPDATE payments SET payment_status = ?, "
+                + "paid_at = " + (markPaidTime ? "NOW()" : "paid_at")
+                + " WHERE order_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, status.getCode());
+            ps.setInt(2, orderId);
+            ps.executeUpdate();
+        }
+    }
+
+    /**
+     * Các đơn ONLINE còn PENDING thanh toán quá hạn (phút) — nguồn cho scheduler
+     * hủy đơn và hoàn kho. Chỉ đọc id, giới hạn để mỗi lượt không khóa quá nhiều dòng.
+     */
+    public List<Integer> findExpiredUnpaidOnlineIds(Connection conn, int minutes, int limit)
+            throws SQLException {
+        final String sql = "SELECT o.order_id FROM orders o "
+                + "JOIN payments p ON p.order_id = o.order_id "
+                + "WHERE o.order_status = 'PENDING' "
+                + "AND p.payment_method = 'ONLINE' AND p.payment_status = 'PENDING' "
+                + "AND o.created_at < ? "
+                + "ORDER BY o.order_id LIMIT ?";
+        List<Integer> ids = new ArrayList<>();
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setTimestamp(1, Timestamp.valueOf(
+                    java.time.LocalDateTime.now().minusMinutes(Math.max(1, minutes))));
+            ps.setInt(2, Math.max(1, limit));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    ids.add(rs.getInt(1));
+                }
+            }
+        }
+        return ids;
+    }
+
     private Order mapRow(ResultSet rs) throws SQLException {
         Order o = new Order();
         o.setOrderId(rs.getInt("order_id"));
@@ -379,6 +401,8 @@ public class OrderDAO {
         o.setShopOwnerUserId(rs.getInt("shop_owner_user_id"));
         int promotionId = rs.getInt("promotion_id");
         o.setPromotionId(rs.wasNull() ? null : promotionId);
+        long promotionUsageId = rs.getLong("promotion_usage_id");
+        o.setPromotionUsageId(rs.wasNull() ? null : (int) promotionUsageId);
         o.setRecipientName(rs.getString("recipient_name"));
         o.setRecipientPhone(rs.getString("recipient_phone"));
         o.setShippingAddress(rs.getString("shipping_address"));

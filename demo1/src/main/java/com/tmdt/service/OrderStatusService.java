@@ -4,10 +4,13 @@ import com.tmdt.dao.OrderDAO;
 import com.tmdt.dao.OrderItemDAO;
 import com.tmdt.dao.OrderStatusHistoryDAO;
 import com.tmdt.dao.ProductDAO;
+import com.tmdt.dao.PromotionDAO;
 import com.tmdt.model.Order;
 import com.tmdt.model.OrderItem;
 import com.tmdt.model.OrderStatus;
 import com.tmdt.model.OrderStatusHistory;
+import com.tmdt.model.PaymentMethod;
+import com.tmdt.model.PaymentStatus;
 import com.tmdt.model.Role;
 import com.tmdt.model.SessionUser;
 import com.tmdt.util.DBConnection;
@@ -38,8 +41,14 @@ import java.util.Optional;
  *   - SELLER : chỉ đơn thuộc shop mình (shops.user_id = user đang đăng nhập).
  *   - CUSTOMER: chỉ đơn của mình, và chỉ được HỦY khi đơn còn PENDING/CONFIRMED.
  *
- * Mọi thay đổi nằm trong một transaction: UPDATE orders + lịch sử + hoàn kho.
- * Trạng thái thanh toán (payments) KHÔNG tự đổi — thu tiền COD là nghiệp vụ riêng.
+ * Mọi thay đổi nằm trong một transaction: UPDATE orders + lịch sử + hoàn kho/sold_count.
+ *
+ * Đồng bộ với thanh toán:
+ *   - Đơn ONLINE chỉ được CONFIRMED/SHIPPING/COMPLETED khi payments = PAID.
+ *   - Đơn COD được xử lý theo quy trình COD; khi COMPLETED (đã giao) mới đánh dấu PAID.
+ *   - Chỉ ADMIN được hủy đơn ONLINE đã PAID; hệ thống KHÔNG tự đánh dấu REFUNDED,
+ *     chỉ ghi lịch sử “cần hoàn tiền thủ công”.
+ *   - sold_count chỉ tăng khi đơn COMPLETED (đã bán thực tế).
  */
 public class OrderStatusService {
 
@@ -57,6 +66,7 @@ public class OrderStatusService {
     private final OrderDAO orderDAO = new OrderDAO();
     private final OrderItemDAO orderItemDAO = new OrderItemDAO();
     private final ProductDAO productDAO = new ProductDAO();
+    private final PromotionDAO promotionDAO = new PromotionDAO();
     private final OrderStatusHistoryDAO historyDAO = new OrderStatusHistoryDAO();
 
     public record Outcome(boolean success, String message) {
@@ -122,18 +132,6 @@ public class OrderStatusService {
     // ---------------------------------------------------------------------
     // Danh sách cho Admin / Seller
     // ---------------------------------------------------------------------
-
-    public List<Order> listForManagement(SessionUser actor, OrderStatus statusFilter) {
-        if (!canManageOrders(actor)) {
-            throw new SecurityException("Không có quyền quản lý đơn hàng");
-        }
-        try {
-            Integer shopOwner = actor.getRole() == Role.SELLER ? actor.getUserId() : null;
-            return orderDAO.findForManagement(shopOwner, statusFilter);
-        } catch (SQLException e) {
-            throw new IllegalStateException("Không tải được danh sách đơn hàng", e);
-        }
-    }
 
     public record OrderPage(List<Order> orders, int total, int page, int size, int pages) {
     }
@@ -220,6 +218,22 @@ public class OrderStatusService {
                             + "\" sang \"" + target.getLabel() + "\".");
                 }
 
+                // ----- Kiểm tra trạng thái thanh toán trước khi đổi trạng thái đơn -----
+                boolean online = order.getPaymentMethod() == PaymentMethod.ONLINE;
+                boolean paid = order.getPaymentStatus() == PaymentStatus.PAID;
+
+                if (online && !paid && target != OrderStatus.CANCELLED) {
+                    conn.rollback();
+                    return Outcome.fail("Đơn thanh toán trực tuyến chưa được xác nhận thanh toán. "
+                            + "Chỉ xử lý khi VNPay đã báo thanh toán thành công.");
+                }
+                if (online && paid && target == OrderStatus.CANCELLED
+                        && actor.getRole() != Role.ADMIN) {
+                    conn.rollback();
+                    return Outcome.fail("Đơn đã thanh toán trực tuyến, cần hoàn tiền trước khi hủy. "
+                            + "Vui lòng liên hệ quản trị viên.");
+                }
+
                 String cancelReason = null;
                 String historyNote = trimTo(note, MAX_HISTORY_NOTE);
                 if (target == OrderStatus.CANCELLED) {
@@ -238,10 +252,33 @@ public class OrderStatusService {
                             + "Vui lòng tải lại trang.");
                 }
 
-                // Hủy đơn -> hoàn lại tồn kho đã trừ lúc đặt hàng.
                 if (target == OrderStatus.CANCELLED) {
+                    // Hủy đơn -> hoàn lại tồn kho đã trừ lúc đặt hàng.
                     for (OrderItem item : orderItemDAO.findByOrderId(conn, orderId)) {
                         productDAO.restoreStock(conn, item.getProductId(), item.getQuantity());
+                    }
+                    // Đơn ONLINE đã PAID: giữ nguyên payment_status = PAID (sự thật kế toán),
+                    // KHÔNG tự đánh dấu REFUNDED khi chưa hoàn tiền thực tế.
+                    if (online && paid) {
+                        String refundNote = "Đã hủy đơn đã thanh toán — CẦN HOÀN TIỀN thủ công qua VNPay";
+                        historyNote = historyNote == null || historyNote.isBlank()
+                                ? refundNote
+                                : refundNote + ". Lý do: " + historyNote;
+                    }
+                    // Hoàn lượt khuyến mãi nếu mọi đơn của lần áp dụng mã đều đã hủy.
+                    if (order.getPromotionUsageId() != null) {
+                        promotionDAO.releaseUsageIfNoActiveOrders(conn, order.getPromotionUsageId());
+                    }
+                } else if (target == OrderStatus.COMPLETED) {
+                    // Đơn đã giao thành công mới được tính vào số lượng bán.
+                    for (OrderItem item : orderItemDAO.findByOrderId(conn, orderId)) {
+                        productDAO.increaseSoldCount(conn, item.getProductId(), item.getQuantity());
+                    }
+                    // COD: chỉ đánh dấu PAID khi đã giao hàng và thu được tiền.
+                    if (!online && !paid) {
+                        orderDAO.updatePaymentStatus(conn, orderId, PaymentStatus.PAID, true);
+                        historyDAO.insert(conn, orderId, target, target, actor.getUserId(),
+                                "Đã thu tiền COD khi giao hàng");
                     }
                 }
 

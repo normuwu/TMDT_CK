@@ -439,3 +439,6 @@
       .stats-field{flex:1 1 140px;}
       .stats-field input, .stats-field select{min-width:0; width:100%;}
     }
+
+/* Nhãn cho các màn hình Admin chưa có backend thật (dữ liệu demo/localStorage). */
+.demo-tag{margin-left:6px;font-size:10px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#8A94A6;border:1px solid currentColor;border-radius:4px;padding:0 4px;vertical-align:middle;}

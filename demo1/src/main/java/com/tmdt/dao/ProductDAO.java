@@ -93,6 +93,8 @@ public class ProductDAO {
                 + " JOIN supplier_profiles s ON s.supplier_id = p.supplier_id"
                 + " JOIN categories c ON c.category_id = p.category_id"
                 + " WHERE p.status = 'ACTIVE' AND s.status = 'ACTIVE' AND c.is_active = TRUE"
+                + " AND EXISTS (SELECT 1 FROM shops sh WHERE sh.user_id = s.supplier_id "
+                + "AND sh.status = 'ACTIVE')"
                 + " ORDER BY " + orderBy + " LIMIT ?";
         try (Connection conn = getConnection()) {
             List<Product> products = new ArrayList<>();
@@ -128,7 +130,9 @@ public class ProductDAO {
             params.add(f.getMaterialId());
         }
 
-        sb.append(" WHERE p.status = 'ACTIVE' AND s.status = 'ACTIVE' AND c.is_active = TRUE");
+        sb.append(" WHERE p.status = 'ACTIVE' AND s.status = 'ACTIVE' AND c.is_active = TRUE")
+          .append(" AND EXISTS (SELECT 1 FROM shops sh WHERE sh.user_id = s.supplier_id")
+          .append(" AND sh.status = 'ACTIVE')");
 
         if (f.getKeyword() != null && !f.getKeyword().isBlank()) {
             String like = "%" + escapeLike(f.getKeyword().trim()) + "%";
@@ -248,6 +252,8 @@ public class ProductDAO {
                 .append(") u GROUP BY category_id")
                 .append(") aff ON aff.category_id = p.category_id ")
                 .append("WHERE p.status = 'ACTIVE' AND s.status = 'ACTIVE' AND c.is_active = TRUE ")
+                .append("AND EXISTS (SELECT 1 FROM shops sh WHERE sh.user_id = s.supplier_id ")
+                .append("AND sh.status = 'ACTIVE') ")
                 .append("AND p.product_id NOT IN (")
                 .append("SELECT oi2.product_id FROM orders o2 ")
                 .append("JOIN order_items oi2 ON oi2.order_id = o2.order_id ")
@@ -290,6 +296,8 @@ public class ProductDAO {
                 + "JOIN supplier_profiles s ON s.supplier_id = p.supplier_id "
                 + "JOIN categories c ON c.category_id = p.category_id "
                 + "WHERE p.status = 'ACTIVE' AND s.status = 'ACTIVE' AND c.is_active = TRUE "
+                + "AND EXISTS (SELECT 1 FROM shops sh WHERE sh.user_id = s.supplier_id "
+                + "AND sh.status = 'ACTIVE') "
                 + "ORDER BY p.sold_count DESC, p.avg_rating DESC, p.created_at DESC LIMIT ?";
         try (Connection conn = getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -313,7 +321,9 @@ public class ProductDAO {
             "SELECT p.product_id, p.supplier_id, s.shop_name, p.name, p.thumbnail_url, "
                     + "p.price, p.stock_quantity "
                     + "FROM products p JOIN supplier_profiles s ON s.supplier_id = p.supplier_id "
-                    + "WHERE p.product_id = ? AND p.status = 'ACTIVE' AND s.status = 'ACTIVE'";
+                    + "WHERE p.product_id = ? AND p.status = 'ACTIVE' AND s.status = 'ACTIVE' "
+                    + "AND EXISTS (SELECT 1 FROM shops sh WHERE sh.user_id = s.supplier_id "
+                    + "AND sh.status = 'ACTIVE')";
 
     /** Sản phẩm đang bán (giá + tồn kho) để thêm vào giỏ; empty nếu ẩn/không tồn tại. */
     public Optional<CartProduct> findCartProduct(int productId) throws SQLException {
@@ -349,7 +359,9 @@ public class ProductDAO {
                 + "p.price, p.stock_quantity "
                 + "FROM products p JOIN supplier_profiles s ON s.supplier_id = p.supplier_id "
                 + "WHERE p.product_id IN (" + placeholders + ")"
-                + " AND p.status = 'ACTIVE' AND s.status = 'ACTIVE' ORDER BY p.product_id FOR UPDATE";
+                + " AND p.status = 'ACTIVE' AND s.status = 'ACTIVE' "
+                + "AND EXISTS (SELECT 1 FROM shops sh WHERE sh.user_id = s.supplier_id "
+                + "AND sh.status = 'ACTIVE') ORDER BY p.product_id FOR UPDATE";
 
         List<CartProduct> list = new ArrayList<>();
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -391,32 +403,55 @@ public class ProductDAO {
 
     /**
      * Trừ tồn kho an toàn trong transaction: chỉ cập nhật khi còn đủ hàng.
+     * KHÔNG tăng sold_count ở đây — đơn PENDING/chưa thanh toán chưa phải là đã bán.
+     * sold_count chỉ tăng khi đơn chuyển sang COMPLETED (OrderStatusService).
+     *
      * @return true nếu đã trừ được đúng 1 dòng (đủ tồn kho)
      */
     public boolean decreaseStock(Connection conn, int productId, int quantity) throws SQLException {
-        final String sql = "UPDATE products SET stock_quantity = stock_quantity - ?, "
-                + "sold_count = sold_count + ? "
+        final String sql = "UPDATE products SET stock_quantity = stock_quantity - ? "
                 + "WHERE product_id = ? AND stock_quantity >= ?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, quantity);
-            ps.setInt(2, quantity);
-            ps.setInt(3, productId);
-            ps.setInt(4, quantity);
+            ps.setInt(2, productId);
+            ps.setInt(3, quantity);
             return ps.executeUpdate() == 1;
         }
     }
 
     /**
      * Hoàn tồn kho khi đơn bị hủy (ngược lại của decreaseStock), trong transaction.
-     * sold_count không để âm.
+     * Không đụng tới sold_count: đơn bị hủy chưa từng được tính là đã bán.
      */
     public void restoreStock(Connection conn, int productId, int quantity) throws SQLException {
-        final String sql = "UPDATE products SET stock_quantity = stock_quantity + ?, "
-                + "sold_count = GREATEST(sold_count - ?, 0) WHERE product_id = ?";
+        final String sql = "UPDATE products SET stock_quantity = stock_quantity + ? "
+                + "WHERE product_id = ?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, quantity);
-            ps.setInt(2, quantity);
-            ps.setInt(3, productId);
+            ps.setInt(2, productId);
+            ps.executeUpdate();
+        }
+    }
+
+    /** Cộng số lượng bán khi đơn đã giao thành công (COMPLETED), trong transaction. */
+    public void increaseSoldCount(Connection conn, int productId, int quantity) throws SQLException {
+        if (quantity <= 0) return;
+        final String sql = "UPDATE products SET sold_count = sold_count + ? WHERE product_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, quantity);
+            ps.setInt(2, productId);
+            ps.executeUpdate();
+        }
+    }
+
+    /** Trừ số lượng bán (đối soát), không bao giờ để âm. */
+    public void decreaseSoldCount(Connection conn, int productId, int quantity) throws SQLException {
+        if (quantity <= 0) return;
+        final String sql = "UPDATE products SET sold_count = GREATEST(sold_count - ?, 0) "
+                + "WHERE product_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, quantity);
+            ps.setInt(2, productId);
             ps.executeUpdate();
         }
     }
@@ -462,6 +497,8 @@ public class ProductDAO {
                 + "JOIN supplier_profiles s ON s.supplier_id = p.supplier_id "
                 + "JOIN categories c ON c.category_id = p.category_id "
                 + "WHERE p.status = 'ACTIVE' AND s.status = 'ACTIVE' AND c.is_active = TRUE "
+                + "AND EXISTS (SELECT 1 FROM shops sh WHERE sh.user_id = s.supplier_id "
+                + "AND sh.status = 'ACTIVE') "
                 + "ORDER BY p.created_at DESC, p.product_id DESC LIMIT ?";
 
         try (Connection conn = getConnection();

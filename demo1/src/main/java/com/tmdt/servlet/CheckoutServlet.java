@@ -94,6 +94,14 @@ public class CheckoutServlet extends HttpServlet {
             return;
         }
 
+        // Không tạo đơn thanh toán trực tuyến khi cổng VNPay chưa có TMN Code/Hash Secret.
+        if (method == PaymentMethod.ONLINE && !VnPayConfig.isConfigured()) {
+            FlashUtil.flashError(session,
+                    "Cổng thanh toán VNPay chưa được cấu hình. Vui lòng chọn COD hoặc liên hệ quản trị viên.");
+            response.sendRedirect(request.getContextPath() + Views.CHECKOUT_URL);
+            return;
+        }
+
         SessionUser user = AuthUtil.currentUser(request);
 
         // Giữ lại giá trị người dùng đã nhập nếu đơn hàng bị từ chối.
@@ -129,13 +137,21 @@ public class CheckoutServlet extends HttpServlet {
             session.removeAttribute("cart");
             session.removeAttribute(PromotionService.SESSION_KEY);
 
-            // Nếu chọn thanh toán trực tuyến (BANK_TRANSFER -> VNPay) và số tiền > 0
-            if (method == PaymentMethod.BANK_TRANSFER && totalPayable.signum() > 0) {
+            // Thanh toán trực tuyến (VNPay) chỉ áp dụng khi số tiền > 0.
+            if (method == PaymentMethod.ONLINE && totalPayable.signum() > 0) {
                 String txnRef = String.join("-", ids) + "_" + System.currentTimeMillis();
                 String orderInfo = "Thanh toan don hang PrintKraft " + String.join(" ", codes);
-                String vnpayUrl = VnPayConfig.buildPaymentUrl(
-                        request, txnRef, totalPayable.longValue(), orderInfo);
-                response.sendRedirect(vnpayUrl);
+                try {
+                    String vnpayUrl = VnPayConfig.buildPaymentUrl(
+                            request, txnRef, totalPayable.longValue(), orderInfo);
+                    response.sendRedirect(vnpayUrl);
+                } catch (IllegalStateException | IllegalArgumentException e) {
+                    // Đơn đã được tạo và commit; không giả lập thanh toán thành công.
+                    FlashUtil.flashError(session, e.getMessage()
+                            + " Đơn hàng đã được ghi nhận, vui lòng thanh toán sau hoặc hủy đơn.");
+                    response.sendRedirect(request.getContextPath() + Views.ORDER_SUCCESS_URL
+                            + "?ids=" + String.join(",", ids));
+                }
                 return;
             }
 

@@ -80,7 +80,9 @@ public class SupplierShopDAO {
     /** Chi tiết một gian hàng đang hoạt động. */
     public Optional<SupplierShop> findById(int supplierId) throws SQLException {
         if (supplierId <= 0) return Optional.empty();
-        String sql = COLUMNS + " WHERE sp.supplier_id = ? AND sp.status = 'ACTIVE'";
+        String sql = COLUMNS + " WHERE sp.supplier_id = ? AND sp.status = 'ACTIVE'"
+                + " AND EXISTS (SELECT 1 FROM shops sh WHERE sh.user_id = sp.user_id"
+                + " AND sh.status = 'ACTIVE')";
         try (Connection conn = getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, supplierId);
@@ -97,7 +99,12 @@ public class SupplierShopDAO {
     // ------------------------------------------------------------------
 
     private static String where(String keyword, Integer materialId, List<Object> params) {
-        StringBuilder where = new StringBuilder(" WHERE sp.status = 'ACTIVE'");
+        // Chỉ hiện hồ sơ có shop ACTIVE thật sự: cùng điều kiện OrderService dùng khi
+        // tạo đơn (shops.user_id = supplier_profiles.user_id), tránh khách thấy xưởng
+        // nhưng không đặt được hàng.
+        StringBuilder where = new StringBuilder(" WHERE sp.status = 'ACTIVE'")
+                .append(" AND EXISTS (SELECT 1 FROM shops sh WHERE sh.user_id = sp.user_id")
+                .append(" AND sh.status = 'ACTIVE')");
         if (!keyword.isEmpty()) {
             where.append(" AND (sp.shop_name LIKE ? OR sp.address LIKE ?)");
             String like = "%" + keyword + "%";
