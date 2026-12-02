@@ -411,8 +411,8 @@
                                             </c:choose>
                                             <div class="table-note">
                                                 <c:choose>
-                                                    <c:when test="${o.paymentMethod.code == 'BANK_TRANSFER'}">Chuyển khoản</c:when>
-                                                    <c:otherwise>COD</c:otherwise>
+                                                    <c:when test="${o.paymentMethod.code == 'ONLINE'}">Thanh toán trực tuyến (VNPay)</c:when>
+                                                    <c:otherwise><c:out value="${o.paymentMethodLabel}"/></c:otherwise>
                                                 </c:choose>
                                                 · <c:out value="${o.paymentStatus.label}"/>
                                             </div>

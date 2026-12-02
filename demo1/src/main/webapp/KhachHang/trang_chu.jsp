@@ -9,6 +9,10 @@
     String ctx = request.getContextPath();
     List<Product> newestProducts = (List<Product>) request.getAttribute("newestProducts");
     List<Product> bestSellingProducts = (List<Product>) request.getAttribute("bestSellingProducts");
+    // Số liệu thật do HomeServlet đọc từ DB; null khi không đọc được -> không hiển thị.
+    Integer supplierCount = (Integer) request.getAttribute("supplierCount");
+    Integer reviewCount = (Integer) request.getAttribute("reviewCount");
+    Double avgRating = (Double) request.getAttribute("avgRating");
 %>
 <%!
     private static String esc(String s) {
@@ -76,7 +80,7 @@
     <div class="page">
         <section class="hero">
             <div>
-                <div class="hero-eyebrow">⚡ Giao mẫu thử trong 48 giờ</div>
+                <div class="hero-eyebrow">⚡ In 3D theo yêu cầu</div>
                 <h1>In ấn của bạn, <span class="accent">theo cách của bạn.</span></h1>
                 <p>Tải thiết kế lên, chọn chất liệu và số lượng — xưởng in đối tác của chúng tôi lo phần còn lại. Từ 1 chiếc áo đến 10.000 sản phẩm.</p>
                 <div class="hero-cta">
@@ -84,10 +88,15 @@
                     <a class="btn-secondary" href="san-pham">Xem sản phẩm mẫu</a>
                 </div>
                 <div class="hero-stats">
-                    <div><strong>4.9/5</strong><span>Đánh giá khách hàng</span></div>
-                    <div><strong>120+</strong><span>Xưởng in đối tác</span></div>
-                    <div><strong>48h</strong><span>Thời gian sản xuất TB</span></div>
-                    <div><strong>63</strong><span>Tỉnh thành giao hàng</span></div>
+                    <% if (avgRating != null && reviewCount != null && reviewCount > 0) { %>
+                    <div><strong><%= String.format("%.1f", avgRating) %>/5</strong>
+                        <span>Đánh giá khách hàng (<%= reviewCount %>)</span></div>
+                    <% } %>
+                    <% if (supplierCount != null && supplierCount > 0) { %>
+                    <div><strong><%= supplierCount %></strong><span>Xưởng in đang hoạt động</span></div>
+                    <% } %>
+                    <div><strong>Theo dõi</strong><span>Trạng thái đơn theo thời gian thực</span></div>
+                    <div><strong>Hỗ trợ</strong><span>Tư vấn in 3D trực tiếp</span></div>
                 </div>
             </div>
             <div class="hero-visual">
@@ -189,15 +198,14 @@
             <div class="section">
                 <div>
                     <h2>Sẵn sàng in đơn đầu tiên?</h2>
-                    <p>Đăng ký nhận voucher 100.000đ cho đơn từ 500.000đ và bảng giá số lượng lớn.</p>
+                    <p>Xem các mã giảm giá đang chạy và áp dụng trực tiếp khi thanh toán.</p>
                     <div class="newsletter">
-                        <input type="email" placeholder="Email của bạn">
-                        <button class="btn-primary" onclick="toastOk('Đã đăng ký — kiểm tra email để nhận voucher')">Nhận voucher</button>
+                        <a class="btn-primary" href="<%= ctx %>/KhachHang/khuyen-mai">Xem mã khuyến mãi</a>
                     </div>
                 </div>
                 <div style="text-align:right;">
-                    <div style="font-family:'Space Grotesk';font-size:52px;font-weight:700;line-height:1;">100K</div>
-                    <div style="opacity:.9;font-size:14px;margin-top:6px;">voucher cho đơn đầu tiên</div>
+                    <div style="font-family:'Space Grotesk';font-size:34px;font-weight:700;line-height:1.1;">Ưu đãi</div>
+                    <div style="opacity:.9;font-size:14px;margin-top:6px;">mã giảm giá đang áp dụng</div>
                 </div>
             </div>
         </section>

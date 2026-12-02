@@ -30,19 +30,19 @@
       <a class="nav-item" href="admin-ncc.jsp"><span class="ic">🏢</span> Nhà cung cấp</a>
       <a class="nav-item" href="admin-supplier-requests.jsp"><span class="ic">📝</span> Yêu cầu NCC</a>
       <a class="nav-item" href="admin-inventory.jsp"><span class="ic">▦</span> Quản lý kho</a>
-      <a class="nav-item" href="admin-contracts.jsp"><span class="ic">§</span> Hợp đồng</a>
+      <a class="nav-item" href="admin-contracts.jsp"><span class="ic">§</span> Hợp đồng <span class="demo-tag">demo</span></a>
       <div class="nav-item" onclick="switchPage(this,'disputes')"><span class="ic">⚠️</span> Tranh chấp</div>
     </div>
     <div class="nav-group">
       <div class="nav-label">Truy cập</div>
       <a class="nav-item" href="admin-users.jsp"><span class="ic">👥</span> Quản lý người dùng</a>
-      <a class="nav-item" href="admin-rbac.jsp"><span class="ic">🔐</span> Phân quyền RBAC</a>
+      <a class="nav-item" href="admin-rbac.jsp"><span class="ic">🔐</span> Phân quyền RBAC <span class="demo-tag">demo</span></a>
       <div class="nav-item" onclick="switchPage(this,'buyers')"><span class="ic">🛍️</span> Người mua</div>
       <div class="nav-item" onclick="switchPage(this,'staff')"><span class="ic">🧑‍💼</span> Nhân sự nội bộ</div>
     </div>
     <div class="nav-group">
       <div class="nav-label">Hệ thống</div>
-      <a class="nav-item" href="admin-platform.jsp"><span class="ic">◈</span> Quản lý nền tảng</a>
+      <a class="nav-item" href="admin-platform.jsp"><span class="ic">◈</span> Quản lý nền tảng <span class="demo-tag">demo</span></a>
       <a class="nav-item" href="admin-notifications.jsp"><span class="ic">🔔</span> Thông báo</a>
       <div class="nav-item" onclick="switchPage(this,'settings')"><span class="ic">⚙️</span> Cấu hình</div>
       <div class="nav-item" onclick="switchPage(this,'logs')"><span class="ic">📜</span> Nhật ký hoạt động</div>

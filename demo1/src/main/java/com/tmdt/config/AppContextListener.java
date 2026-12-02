@@ -21,11 +21,13 @@ public class AppContextListener implements ServletContextListener {
     @Override
     public void contextInitialized(ServletContextEvent sce) {
         NotificationScheduler.start();
+        OrderExpiryScheduler.start();
     }
 
     @Override
     public void contextDestroyed(ServletContextEvent sce) {
         NotificationScheduler.stop();
+        OrderExpiryScheduler.stop();
         EmailUtil.shutdown();
         DBConnection.close();
         LOG.info("Application resources closed (scheduler, mail executor, HikariCP)");

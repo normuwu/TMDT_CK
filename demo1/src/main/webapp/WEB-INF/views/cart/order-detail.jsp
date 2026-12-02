@@ -102,8 +102,8 @@
                     <span class="lbl">Phương thức</span>
                     <span class="val">
                         <c:choose>
-                            <c:when test="${order.paymentMethod.code == 'BANK_TRANSFER'}">Chuyển khoản ngân hàng</c:when>
-                            <c:otherwise>Thanh toán khi nhận hàng (COD)</c:otherwise>
+                            <c:when test="${order.paymentMethod.code == 'ONLINE'}">Thanh toán trực tuyến (VNPay)</c:when>
+                            <c:otherwise><c:out value="${order.paymentMethodLabel}"/></c:otherwise>
                         </c:choose>
                     </span>
                 </div>

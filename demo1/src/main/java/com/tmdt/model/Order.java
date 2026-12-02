@@ -23,6 +23,7 @@ public class Order {
     private String shopName;
     private int shopOwnerUserId;      // users.user_id của chủ shop (phân quyền SELLER)
     private Integer promotionId;      // null = không dùng mã khuyến mãi
+    private Integer promotionUsageId; // lượt dùng mã chung cho các đơn tách theo xưởng
     private String recipientName;
     private String recipientPhone;
     private String shippingAddress;
@@ -37,6 +38,10 @@ public class Order {
     private PaymentStatus paymentStatus = PaymentStatus.PENDING;
     private LocalDateTime createdAt;
     private List<OrderItem> items = new ArrayList<>();
+
+    public boolean isPaidOnline() {
+        return paymentMethod == PaymentMethod.ONLINE && paymentStatus == PaymentStatus.PAID;
+    }
 
     public String getCreatedAtText() {
         return createdAt == null ? "" : createdAt.format(DATE_TIME);
@@ -73,6 +78,14 @@ public class Order {
 
     public Integer getPromotionId() { return promotionId; }
     public void setPromotionId(Integer promotionId) { this.promotionId = promotionId; }
+
+    public Integer getPromotionUsageId() { return promotionUsageId; }
+    public void setPromotionUsageId(Integer promotionUsageId) { this.promotionUsageId = promotionUsageId; }
+
+    /** Nhãn phương thức thanh toán an toàn khi dữ liệu cũ không xác định. */
+    public String getPaymentMethodLabel() {
+        return PaymentMethod.labelOf(paymentMethod);
+    }
 
     public String getRecipientName() { return recipientName; }
     public void setRecipientName(String recipientName) { this.recipientName = recipientName; }

@@ -2,10 +2,12 @@ package com.tmdt.dao;
 
 import com.tmdt.model.Promotion;
 
+import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.sql.Timestamp;
 import java.util.Locale;
 import java.util.Optional;
@@ -64,6 +66,79 @@ public class PromotionDAO {
                 + "AND (usage_limit IS NULL OR used_count < usage_limit)";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, promotionId);
+            return ps.executeUpdate() == 1;
+        }
+    }
+
+    /**
+     * Ghi nhận MỘT lượt dùng mã cho toàn bộ lần đặt hàng (có thể tách thành nhiều
+     * đơn theo xưởng). Nhờ đó khi hủy đơn chỉ hoàn đúng một lượt, không hoàn theo
+     * từng đơn con.
+     */
+    public int insertUsage(Connection conn, int promotionId, int userId, String checkoutCode,
+                           BigDecimal discount) throws SQLException {
+        final String sql = "INSERT INTO promotion_usages "
+                + "(promotion_id, user_id, checkout_code, discount_amount, status) "
+                + "VALUES (?, ?, ?, ?, 'APPLIED')";
+        try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            ps.setInt(1, promotionId);
+            ps.setInt(2, userId);
+            ps.setString(3, checkoutCode);
+            ps.setBigDecimal(4, discount == null ? BigDecimal.ZERO : discount);
+            ps.executeUpdate();
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                if (keys.next()) return keys.getInt(1);
+            }
+        }
+        throw new SQLException("Không tạo được bản ghi lượt dùng khuyến mãi");
+    }
+
+    /**
+     * Hoàn lượt dùng khi TẤT CẢ đơn thuộc lần áp dụng mã đã bị hủy.
+     * Khóa dòng promotion_usages (FOR UPDATE) và chỉ chuyển APPLIED -> RELEASED
+     * đúng một lần, nên callback/thao tác hủy lặp lại không làm giảm used_count lần hai.
+     *
+     * @return true nếu lần gọi này thực sự hoàn được lượt
+     */
+    public boolean releaseUsageIfNoActiveOrders(Connection conn, int usageId) throws SQLException {
+        int promotionId;
+        String status;
+        try (PreparedStatement ps = conn.prepareStatement(
+                "SELECT promotion_id, status FROM promotion_usages WHERE usage_id = ? FOR UPDATE")) {
+            ps.setInt(1, usageId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) return false;
+                promotionId = rs.getInt("promotion_id");
+                status = rs.getString("status");
+            }
+        }
+        if (!"APPLIED".equalsIgnoreCase(status)) {
+            return false;
+        }
+
+        int remaining;
+        try (PreparedStatement ps = conn.prepareStatement(
+                "SELECT COUNT(*) FROM orders WHERE promotion_usage_id = ? "
+                        + "AND order_status <> 'CANCELLED'")) {
+            ps.setInt(1, usageId);
+            try (ResultSet rs = ps.executeQuery()) {
+                remaining = rs.next() ? rs.getInt(1) : 0;
+            }
+        }
+        if (remaining > 0) {
+            return false;
+        }
+
+        try (PreparedStatement ps = conn.prepareStatement(
+                "UPDATE promotions SET used_count = GREATEST(used_count - 1, 0) "
+                        + "WHERE promotion_id = ?")) {
+            ps.setInt(1, promotionId);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = conn.prepareStatement(
+                "UPDATE promotion_usages SET status = 'RELEASED', released_at = NOW() "
+                        + "WHERE usage_id = ? AND status = 'APPLIED'")) {
+            ps.setInt(1, usageId);
             return ps.executeUpdate() == 1;
         }
     }

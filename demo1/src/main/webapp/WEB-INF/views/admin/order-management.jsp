@@ -24,6 +24,13 @@
         .status-form input:focus{outline:none; border-color:var(--cobalt);}
         .table-wrap table{min-width:980px;}
         .thanks-note{font-size:12px; color:var(--muted); font-style:italic;}
+        .toolbar input[type=date]{border:1px solid var(--line); border-radius:7px; padding:7px 9px; font-family:inherit; font-size:13px; background:white;}
+        .pagination{display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:14px 0 2px;}
+        .pagination .page-info{font-size:12.5px; color:var(--muted); margin-right:auto;}
+        .pagination a, .pagination span.disabled{border:1px solid var(--line); border-radius:7px; padding:6px 10px; font-size:12.5px; text-decoration:none; color:var(--ink); background:white;}
+        .pagination a:hover{border-color:var(--cobalt); color:var(--cobalt);}
+        .pagination span.disabled{color:#B4BAC7;}
+        .demo-tag{margin-left:6px; font-size:10px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:#8A94A6; border:1px solid currentColor; border-radius:4px; padding:0 4px; vertical-align:middle;}
     </style>
 </head>
 <body>
@@ -44,21 +51,19 @@
             <a class="nav-item" href="admin.jsp#suppliers"><span class="ic">🏭</span> Xưởng in đối tác</a>
             <a class="nav-item" href="admin-ncc.jsp"><span class="ic">🏢</span> Nhà cung cấp</a>
             <a class="nav-item" href="admin-inventory.jsp"><span class="ic">▦</span> Quản lý kho</a>
-            <a class="nav-item" href="admin-contracts.jsp"><span class="ic">§</span> Hợp đồng</a>
-            <a class="nav-item" href="admin.jsp#disputes"><span class="ic">⚠️</span> Tranh chấp
-                <span style="margin-left:auto; background:var(--red); color:white; font-size:10px; padding:1px 6px; border-radius:999px;">4</span>
-            </a>
+            <a class="nav-item" href="admin-contracts.jsp"><span class="ic">§</span> Hợp đồng <span class="demo-tag">demo</span></a>
+            <a class="nav-item" href="admin.jsp#disputes"><span class="ic">⚠️</span> Tranh chấp <span class="demo-tag">demo</span></a>
         </div>
         <div class="nav-group">
             <div class="nav-label">Truy cập</div>
             <a class="nav-item" href="admin-users.jsp"><span class="ic">👥</span> Quản lý người dùng</a>
-            <a class="nav-item" href="admin-rbac.jsp"><span class="ic">🔐</span> Phân quyền RBAC</a>
+            <a class="nav-item" href="admin-rbac.jsp"><span class="ic">🔐</span> Phân quyền RBAC <span class="demo-tag">demo</span></a>
             <a class="nav-item" href="admin.jsp#buyers"><span class="ic">🛍️</span> Người mua</a>
             <a class="nav-item" href="admin.jsp#staff"><span class="ic">🧑‍💼</span> Nhân sự nội bộ</a>
         </div>
         <div class="nav-group">
             <div class="nav-label">Hệ thống</div>
-            <a class="nav-item" href="admin-platform.jsp"><span class="ic">◈</span> Quản lý nền tảng</a>
+            <a class="nav-item" href="admin-platform.jsp"><span class="ic">◈</span> Quản lý nền tảng <span class="demo-tag">demo</span></a>
             <a class="nav-item" href="admin-notifications.jsp"><span class="ic">🔔</span> Thông báo</a>
             <a class="nav-item" href="admin.jsp#settings"><span class="ic">⚙️</span> Cấu hình</a>
             <a class="nav-item" href="admin.jsp#logs"><span class="ic">📜</span> Nhật ký hoạt động</a>
@@ -112,7 +117,7 @@
                     <div>
                         <div class="metric-title">Tổng đơn hàng</div>
                         <div class="metric-value num"><c:out value="${totalCount}"/></div>
-                        <div class="metric-note">Tất cả đơn đang có trong hệ thống</div>
+                        <div class="metric-note">Đếm trực tiếp trong database</div>
                     </div>
                     <div class="metric-icon">📦</div>
                 </div>
@@ -155,7 +160,12 @@
                             </option>
                         </c:forEach>
                     </select>
+                    <label for="fromFilter" style="font-size:12.5px; color:var(--muted); font-weight:600;">Từ ngày</label>
+                    <input type="date" id="fromFilter" name="from" value="<c:out value='${filterFrom}'/>">
+                    <label for="toFilter" style="font-size:12.5px; color:var(--muted); font-weight:600;">Đến ngày</label>
+                    <input type="date" id="toFilter" name="to" value="<c:out value='${filterTo}'/>">
                     <button type="submit" class="btn primary">Lọc</button>
+                    <a class="btn" href="${ctx}/Admin/quan-ly-don-hang">Xóa lọc</a>
                 </form>
 
                 <c:choose>
@@ -209,8 +219,9 @@
                                             </c:choose>
                                             <div class="table-note">
                                                 <c:choose>
-                                                    <c:when test="${o.paymentMethod.code == 'BANK_TRANSFER'}">Chuyển khoản</c:when>
-                                                    <c:otherwise>COD</c:otherwise>
+                                                    <c:when test="${o.paymentMethod.code == 'ONLINE'}">Thanh toán trực tuyến (VNPay)</c:when>
+                                                    <c:when test="${o.paymentMethod.code == 'COD'}">COD</c:when>
+                                                    <c:otherwise><c:out value="${o.paymentMethodLabel}"/></c:otherwise>
                                                 </c:choose>
                                                 · <c:out value="${o.paymentStatus.label}"/>
                                             </div>
@@ -234,6 +245,9 @@
                                                             <input type="hidden" name="action" value="update">
                                                             <input type="hidden" name="orderId" value="${o.orderId}">
                                                             <input type="hidden" name="filter" value="<c:out value='${selectedStatus}'/>">
+                                                            <input type="hidden" name="from" value="<c:out value='${filterFrom}'/>">
+                                                            <input type="hidden" name="to" value="<c:out value='${filterTo}'/>">
+                                                            <input type="hidden" name="page" value="${currentPage}">
                                                             <select name="status" aria-label="Trạng thái mới cho đơn #<c:out value='${o.orderCode}'/>">
                                                                 <c:forEach items="${nextStatusMap[o.orderId]}" var="s">
                                                                     <option value="${s.code}"><c:out value="${s.label}"/></option>
@@ -251,8 +265,26 @@
                                 </tbody>
                             </table>
                         </div>
+                        <div class="pagination">
+                            <span class="page-info">
+                                <c:out value="${totalCount}"/> đơn khớp bộ lọc · Trang <c:out value="${currentPage}"/>
+                                <c:if test="${totalPages gt 0}">/<c:out value="${totalPages}"/></c:if>
+                            </span>
+                            <c:choose>
+                                <c:when test="${currentPage gt 1}">
+                                    <a href="${ctx}${paginationBase}page=${currentPage - 1}">← Trang trước</a>
+                                </c:when>
+                                <c:otherwise><span class="disabled">← Trang trước</span></c:otherwise>
+                            </c:choose>
+                            <c:choose>
+                                <c:when test="${currentPage lt totalPages}">
+                                    <a href="${ctx}${paginationBase}page=${currentPage + 1}">Trang sau →</a>
+                                </c:when>
+                                <c:otherwise><span class="disabled">Trang sau →</span></c:otherwise>
+                            </c:choose>
+                        </div>
                         <div class="table-footer">
-                            <span><c:out value="${fn:length(orders)}"/> đơn hàng</span>
+                            <span>Hiển thị <c:out value="${fn:length(orders)}"/> / <c:out value="${totalCount}"/> đơn</span>
                             <span>Trạng thái đơn và trạng thái thanh toán là hai nghiệp vụ riêng; mọi thay đổi được ghi vào order_status_history.</span>
                         </div>
                     </c:otherwise>
